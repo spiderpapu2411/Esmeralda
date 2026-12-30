@@ -10,12 +10,12 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: android-apk-${{ github.ref }}
+  group: esmeralda-apk-v2-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build-apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
