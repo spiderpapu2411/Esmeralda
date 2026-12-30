@@ -208,9 +208,10 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                             errorMessage = msg
                         },
                         scope = scope,
-                        onAuthCancelled = {
+                        onAuthCancelled = { detail ->
                             isLoading = false
-                            errorMessage = "Inicio de sesión cancelado. Si se cerró solo al elegir tu cuenta, el SHA-1 de este APK no coincide con el registrado en Firebase."
+                            val extra = if (!detail.isNullOrBlank()) "\nDetalle: $detail" else ""
+                            errorMessage = "Inicio de sesión cancelado. Verifica que el SHA-1 de este APK (desde el Secret DEBUG_KEYSTORE_BASE64) coincida con el registrado en Firebase.$extra"
                         }
                     )
                 },
