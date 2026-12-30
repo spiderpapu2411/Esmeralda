@@ -5,9 +5,14 @@ on:
     branches: ["main", "master"]
   workflow_dispatch:
 
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Descargar código
@@ -29,10 +34,18 @@ jobs:
           if [ ! -x "$SDKMANAGER" ]; then
             SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
           fi
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;37.0.0" "platform-tools" || \
-            "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;36.0.0" "platform-tools" || \
-            "$SDKMANAGER" --install --channel=1 "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          if [ ! -d "$SDK_DIR/platforms/android-37.0" ]; then
+            yes | "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;37.0.0" "platform-tools" || \
+              yes | "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;36.0.0" "platform-tools" || \
+              yes | "$SDKMANAGER" --install --channel=1 "platforms;android-37.0" "build-tools;37.0.0" "platform-tools" || true
+          fi
+          set -o pipefail
+          if [ ! -d "$SDK_DIR/platforms/android-37.0" ]; then
+            echo "::error::No se pudo instalar Android SDK API 37.0"
+            exit 1
+          fi
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
