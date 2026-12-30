@@ -13,20 +13,26 @@ jobs:
       - name: Descargar código
         uses: actions/checkout@v4
 
-      - name: Configurar Java 17
+      - name: Configurar Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Instalar plataforma Android 37
+      - name: Configurar Android SDK (API 37.0)
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-37.0" || sdkmanager "platforms;android-37" || true
-          sdkmanager "build-tools;36.0.0" || sdkmanager "build-tools;35.0.0" || true
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "SDK_DIR=$SDK_DIR"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;37.0.0" "platform-tools" || \
+            "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;36.0.0" "platform-tools" || \
+            "$SDKMANAGER" --install --channel=1 "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -44,11 +50,11 @@ jobs:
             fi
           fi
 
-      - name: Dar permiso de ejecución a gradlew
-        run: chmod +x gradlew
-
       - name: Compilar APK Debug
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Subir APK descargable
         uses: actions/upload-artifact@v4
