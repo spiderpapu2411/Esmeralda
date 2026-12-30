@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,27 +22,37 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,12 +60,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.engine.drawCharacterSprite
 import com.example.engine.drawPixelTile
@@ -66,7 +82,9 @@ import com.example.model.SpriteCodec
 import com.example.model.SpriteSlotSpec
 import com.example.model.TileType
 import com.example.model.UiState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private data class SpriteResourceLink(
     val title: String,
@@ -76,59 +94,59 @@ private data class SpriteResourceLink(
     val icon: ImageVector
 )
 
-private val openSpriteResources = listOf(
+private val freeMobileSpriteResources = listOf(
     SpriteResourceLink(
-        title = "itch.io — Monstruos Pixel Art",
-        subtitle = "Búsqueda directa de criaturas estilo RPG listas para descargar gratis",
-        tag = "Criaturas",
-        url = "https://itch.io/game-assets/tag-monster/tag-pixel-art/free",
-        icon = Icons.Rounded.Public
-    ),
-    SpriteResourceLink(
-        title = "itch.io — Tilesets Top-Down",
-        subtitle = "Mapas retro, pueblos, cuevas, árboles y personajes que caminan",
-        tag = "Mapas",
-        url = "https://itch.io/game-assets/free/tag-top-down",
-        icon = Icons.Rounded.Public
-    ),
-    SpriteResourceLink(
-        title = "OpenGameArt — Tilesets 2D RPG",
-        subtitle = "Búsqueda filtrada de baldosas de hierba, agua, casas y biomas (CC0/CC-BY)",
-        tag = "Tiles",
-        url = "https://opengameart.org/art-search?keys=rpg+tileset+2d",
-        icon = Icons.Rounded.Public
-    ),
-    SpriteResourceLink(
-        title = "OpenGameArt — Sprites de Monstruos",
-        subtitle = "Búsqueda filtrada de criaturas y batallas por turnos de uso libre",
-        tag = "Sprites",
-        url = "https://opengameart.org/art-search?keys=monster+sprite",
-        icon = Icons.Rounded.Public
-    ),
-    SpriteResourceLink(
-        title = "Kenney Assets (CC0)",
-        subtitle = "Gráficos 2D, tilesets y UI de dominio público sin atribución",
+        title = "Kenney Assets (100% Gratis)",
+        subtitle = "PNG listos para descargar desde el celular, dominio público sin pago ni registro",
         tag = "CC0",
         url = "https://kenney.nl/assets",
         icon = Icons.Rounded.Public
     ),
     SpriteResourceLink(
+        title = "itch.io — Gratis + CC0",
+        subtitle = "Solo packs 100% gratis de dominio público (sin artículos de pago)",
+        tag = "Gratis",
+        url = "https://itch.io/game-assets/free/tag-cc0",
+        icon = Icons.Rounded.Public
+    ),
+    SpriteResourceLink(
+        title = "itch.io — Pixel Art Gratis",
+        subtitle = "Monstruos, personajes y decoraciones pixel art con precio $0",
+        tag = "Pixel",
+        url = "https://itch.io/game-assets/free/tag-pixel-art",
+        icon = Icons.Rounded.Public
+    ),
+    SpriteResourceLink(
+        title = "itch.io — Mapas Top-Down Gratis",
+        subtitle = "Tilesets retro de pueblos, cuevas, árboles, agua y caminos gratis",
+        tag = "Mapas",
+        url = "https://itch.io/game-assets/free/tag-top-down",
+        icon = Icons.Rounded.Public
+    ),
+    SpriteResourceLink(
+        title = "OpenGameArt — Búsqueda CC0",
+        subtitle = "Filtra por 2D Art + CC0 desde el navegador del celular (100% gratis)",
+        tag = "Filtro",
+        url = "https://opengameart.org/art-search-advanced",
+        icon = Icons.Rounded.Public
+    ),
+    SpriteResourceLink(
+        title = "CraftPix — Sección Freebies",
+        subtitle = "Solo packs gratuitos de CraftPix optimizados para juegos móviles en PNG",
+        tag = "Móvil",
+        url = "https://craftpix.net/freebies/",
+        icon = Icons.Rounded.Public
+    ),
+    SpriteResourceLink(
         title = "Lospec Palettes",
-        subtitle = "Paletas retro 16-bit y tonos esmeralda para inspirar tus dibujos",
+        subtitle = "Paletas retro 16-bit gratuitas para tus dibujos pixel art",
         tag = "Paletas",
         url = "https://lospec.com/palette-list",
         icon = Icons.Rounded.Palette
     ),
     SpriteResourceLink(
-        title = "Piskel",
-        subtitle = "Editor pixel art gratuito en navegador para exportar PNG",
-        tag = "Editor",
-        url = "https://www.piskelapp.com/",
-        icon = Icons.Rounded.Brush
-    ),
-    SpriteResourceLink(
-        title = "Pixilart",
-        subtitle = "Crea sprites en lienzos grandes desde el navegador y baja PNG",
+        title = "Pixilart (Editor móvil)",
+        subtitle = "Dibuja y descarga PNG desde el navegador del celular",
         tag = "Editor",
         url = "https://www.pixilart.com/draw",
         icon = Icons.Rounded.Brush
@@ -139,7 +157,7 @@ private val openSpriteResources = listOf(
 fun GraphicsTab(
     assetsState: UiState<List<SpriteAsset>>,
     onOpenPixelEditor: (slot: SpriteSlotSpec, currentBase64: String?) -> Unit,
-    onSaveAsset: (slot: SpriteSlotSpec, base64: String) -> Unit,
+    onSaveAsset: (slot: SpriteSlotSpec, base64: String, label: String, walkable: Boolean?) -> Unit,
     onResetAsset: (slot: SpriteSlotSpec) -> Unit,
     onNotify: (String) -> Unit
 ) {
@@ -147,12 +165,16 @@ fun GraphicsTab(
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var pendingSlot by remember { mutableStateOf<SpriteSlotSpec?>(null) }
+    var pendingMeta by remember { mutableStateOf<Pair<String, Boolean?>>("" to null) }
     var customUrl by remember { mutableStateOf("") }
+    var bgTolerance by remember { mutableIntStateOf(46) } // 28 = suave, 46 = media, 68 = fuerte
+    var editingCustomTile by remember { mutableStateOf<Triple<SpriteSlotSpec, String, Boolean>?>(null) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         val slot = pendingSlot
+        val (savedLabel, savedWalkable) = pendingMeta
         pendingSlot = null
         if (uri != null && slot != null) {
             scope.launch {
@@ -162,10 +184,11 @@ fun GraphicsTab(
                     context = context,
                     uri = uri,
                     targetSize = targetSize,
-                    removeSolidBg = stripBg
+                    removeSolidBg = stripBg,
+                    bgTolerance = bgTolerance
                 )
                 result.onSuccess { b64 ->
-                    onSaveAsset(slot, b64)
+                    onSaveAsset(slot, b64, savedLabel.ifBlank { slot.label }, savedWalkable)
                 }.onFailure { err ->
                     onNotify(err.localizedMessage ?: "No se pudo importar la imagen.")
                 }
@@ -201,36 +224,188 @@ fun GraphicsTab(
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Sprites y tiles editables (hasta 64×64)",
+                                text = "Estudio de Sprites, Objetos y Animaciones",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "Pinta con lienzos de 24×24 hasta 64×64 con zoom, o importa PNGs desde tu galería. ($customCount personalizados)",
+                                text = "Al importar desde tu galería la app analiza los bordes y quita el fondo automáticamente (hasta 64×64). ($customCount guardados)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
                             )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AutoFixHigh,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    "Quitar fondo:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                listOf(28 to "Suave", 46 to "Media", 68 to "Fuerte").forEach { (tol, label) ->
+                                    FilterChip(
+                                        selected = bgTolerance == tol,
+                                        onClick = { bgTolerance = tol },
+                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
-                item(key = "sec_resources") {
-                    SectionLabel("Bancos de sprites y herramientas")
+                // --- 1. ANIMACIÓN AL CAMINAR ---
+                item(key = "sec_walk_anim") {
+                    SectionLabel("Animación al caminar (Sprite 1, 2 y 3)")
+                }
+                item(key = "walk_anim_preview") {
+                    AnimationPreviewCard(
+                        title = "Vista previa al caminar",
+                        frameIds = listOf(
+                            SpriteAssetSlots.PLAYER_ASSET_ID,
+                            SpriteAssetSlots.PLAYER_WALK_1_ID,
+                            SpriteAssetSlots.PLAYER_WALK_2_ID
+                        ),
+                        assetMap = assetMap,
+                        icon = Icons.Rounded.DirectionsWalk,
+                        showSphereArc = false
+                    )
+                }
+                items(SpriteAssetSlots.playerWalkSlots, key = { it.id }) { slot ->
+                    SpriteAssetRow(
+                        slot = slot,
+                        customBase64 = assetMap[slot.id]?.spriteBase64,
+                        onPaint = { onOpenPixelEditor(slot, assetMap[slot.id]?.spriteBase64) },
+                        onImport = {
+                            pendingSlot = slot
+                            pendingMeta = slot.label to null
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        onCleanBg = assetMap[slot.id]?.spriteBase64?.let { currentB64 ->
+                            {
+                                scope.launch {
+                                    SpriteCodec.removeBackgroundFromBase64(currentB64, 64, bgTolerance)
+                                        .onSuccess { cleaned -> onSaveAsset(slot, cleaned, slot.label, null) }
+                                        .onFailure { onNotify("No se pudo analizar el fondo.") }
+                                }
+                            }
+                        },
+                        onReset = { onResetAsset(slot) }
+                    )
                 }
 
-                item(key = "resources_intro") {
+                // --- 2. ANIMACIÓN DE COMBATE / LANZAR ESFERA ---
+                item(key = "sec_throw_anim") {
+                    SectionLabel("Animación antes de pelear (Lanzar esfera)")
+                }
+                item(key = "throw_anim_preview") {
+                    AnimationPreviewCard(
+                        title = "Vista previa al lanzar esfera",
+                        frameIds = listOf(
+                            SpriteAssetSlots.PLAYER_THROW_1_ID,
+                            SpriteAssetSlots.PLAYER_THROW_2_ID,
+                            SpriteAssetSlots.PLAYER_THROW_3_ID
+                        ),
+                        assetMap = assetMap,
+                        icon = Icons.Rounded.SportsEsports,
+                        showSphereArc = true
+                    )
+                }
+                items(SpriteAssetSlots.battleThrowSlots, key = { it.id }) { slot ->
+                    SpriteAssetRow(
+                        slot = slot,
+                        customBase64 = assetMap[slot.id]?.spriteBase64,
+                        onPaint = { onOpenPixelEditor(slot, assetMap[slot.id]?.spriteBase64) },
+                        onImport = {
+                            pendingSlot = slot
+                            pendingMeta = slot.label to null
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        onCleanBg = assetMap[slot.id]?.spriteBase64?.let { currentB64 ->
+                            {
+                                scope.launch {
+                                    SpriteCodec.removeBackgroundFromBase64(currentB64, 64, bgTolerance)
+                                        .onSuccess { cleaned -> onSaveAsset(slot, cleaned, slot.label, null) }
+                                        .onFailure { onNotify("No se pudo analizar el fondo.") }
+                                }
+                            }
+                        },
+                        onReset = { onResetAsset(slot) }
+                    )
+                }
+
+                // --- 3. OBJETOS PERSONALIZADOS PARA EL MAPA ---
+                item(key = "sec_custom_objects") {
+                    SectionLabel("Objetos propios para el mapa (9 ranuras)")
+                }
+                item(key = "custom_objects_intro") {
                     Text(
-                        text = "Por derechos de autor la app no incluye sprites comerciales. Descarga gráficos libres o crea los tuyos aquí, y luego impórtalos con el botón Galería:",
+                        text = "Crea tus propios árboles, rocas, carteles, cofres, alfombras o muebles. Elige si son sólidos o caminables y aparecerán automáticamente en el Editor de Mapas.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 2.dp)
                     )
                 }
+                items(SpriteAssetSlots.customTileSlots, key = { it.id }) { slot ->
+                    val saved = assetMap[slot.id]
+                    val currentLabel = saved?.label?.ifBlank { slot.label } ?: slot.label
+                    val currentWalkable = saved?.walkable ?: slot.defaultWalkable
+                    CustomObjectRow(
+                        slot = slot,
+                        label = currentLabel,
+                        walkable = currentWalkable,
+                        customBase64 = saved?.spriteBase64,
+                        onEditMeta = { editingCustomTile = Triple(slot, currentLabel, currentWalkable) },
+                        onToggleWalkable = {
+                            val b64 = saved?.spriteBase64
+                            if (!b64.isNullOrBlank()) {
+                                onSaveAsset(slot, b64, currentLabel, !currentWalkable)
+                            } else {
+                                onNotify("Primero dibuja o importa una imagen para guardar este objeto.")
+                            }
+                        },
+                        onPaint = { onOpenPixelEditor(slot.copy(label = currentLabel, defaultWalkable = currentWalkable), saved?.spriteBase64) },
+                        onImport = {
+                            pendingSlot = slot
+                            pendingMeta = currentLabel to currentWalkable
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        onCleanBg = saved?.spriteBase64?.let { currentB64 ->
+                            {
+                                scope.launch {
+                                    SpriteCodec.removeBackgroundFromBase64(currentB64, 64, bgTolerance)
+                                        .onSuccess { cleaned -> onSaveAsset(slot, cleaned, currentLabel, currentWalkable) }
+                                        .onFailure { onNotify("No se pudo analizar el fondo.") }
+                                }
+                            }
+                        },
+                        onReset = { onResetAsset(slot) }
+                    )
+                }
 
-                items(openSpriteResources, key = { it.url }) { resource ->
+                // --- 4. ENLACES 100% GRATIS PARA MÓVIL ---
+                item(key = "sec_resources") {
+                    SectionLabel("Páginas 100% gratis para celular")
+                }
+                item(key = "resources_intro") {
+                    Text(
+                        text = "Todos estos enlaces apuntan a secciones gratuitas con PNGs descargables desde el móvil (sin incluir sprites comerciales por derechos de autor).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 2.dp)
+                    )
+                }
+                items(freeMobileSpriteResources, key = { it.url }) { resource ->
                     ResourceLinkRow(
                         item = resource,
                         onOpen = {
@@ -242,7 +417,6 @@ fun GraphicsTab(
                         }
                     )
                 }
-
                 item(key = "custom_url_card") {
                     Card(
                         shape = RoundedCornerShape(14.dp),
@@ -291,28 +465,10 @@ fun GraphicsTab(
                     }
                 }
 
-                item(key = "sec_player") {
-                    SectionLabel("Protagonista")
-                }
-
-                item(key = SpriteAssetSlots.playerSlot.id) {
-                    val slot = SpriteAssetSlots.playerSlot
-                    SpriteAssetRow(
-                        slot = slot,
-                        customBase64 = assetMap[slot.id]?.spriteBase64,
-                        onPaint = { onOpenPixelEditor(slot, assetMap[slot.id]?.spriteBase64) },
-                        onImport = {
-                            pendingSlot = slot
-                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        onReset = { onResetAsset(slot) }
-                    )
-                }
-
+                // --- 5. TERRENO BASE ---
                 item(key = "sec_tiles") {
-                    SectionLabel("Terreno y Tiles (16×16 retro)")
+                    SectionLabel("Terreno base (16×16 retro)")
                 }
-
                 items(SpriteAssetSlots.tileSlots, key = { it.id }) { slot ->
                     SpriteAssetRow(
                         slot = slot,
@@ -320,16 +476,18 @@ fun GraphicsTab(
                         onPaint = { onOpenPixelEditor(slot, assetMap[slot.id]?.spriteBase64) },
                         onImport = {
                             pendingSlot = slot
+                            pendingMeta = slot.label to null
                             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
+                        onCleanBg = null,
                         onReset = { onResetAsset(slot) }
                     )
                 }
 
+                // --- 6. NPCS Y ENTRENADORES ---
                 item(key = "sec_npcs") {
                     SectionLabel("Personas y Entrenadores")
                 }
-
                 items(SpriteAssetSlots.npcSlots, key = { it.id }) { slot ->
                     SpriteAssetRow(
                         slot = slot,
@@ -337,7 +495,17 @@ fun GraphicsTab(
                         onPaint = { onOpenPixelEditor(slot, assetMap[slot.id]?.spriteBase64) },
                         onImport = {
                             pendingSlot = slot
+                            pendingMeta = slot.label to null
                             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        onCleanBg = assetMap[slot.id]?.spriteBase64?.let { currentB64 ->
+                            {
+                                scope.launch {
+                                    SpriteCodec.removeBackgroundFromBase64(currentB64, 64, bgTolerance)
+                                        .onSuccess { cleaned -> onSaveAsset(slot, cleaned, slot.label, null) }
+                                        .onFailure { onNotify("No se pudo analizar el fondo.") }
+                                }
+                            }
                         },
                         onReset = { onResetAsset(slot) }
                     )
@@ -345,6 +513,245 @@ fun GraphicsTab(
 
                 item(key = "bottom_spacer") {
                     Spacer(Modifier.height(24.dp))
+                }
+            }
+
+            // Dialog to rename custom object & toggle walkable
+            editingCustomTile?.let { (slot, initialName, initialWalkable) ->
+                var labelText by remember(slot.id) { mutableStateOf(initialName) }
+                var walkable by remember(slot.id) { mutableStateOf(initialWalkable) }
+                val existingB64 = assetMap[slot.id]?.spriteBase64
+                AlertDialog(
+                    onDismissRequest = { editingCustomTile = null },
+                    title = { Text("Editar objeto propio") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = labelText,
+                                onValueChange = { labelText = it.take(28) },
+                                label = { Text("Nombre (ej: Cofre, Cartel, Roca)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = !walkable,
+                                    onClick = { walkable = false },
+                                    label = { Text("Sólido (bloquea)") }
+                                )
+                                FilterChip(
+                                    selected = walkable,
+                                    onClick = { walkable = true },
+                                    label = { Text("Caminable (suelo)") }
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            if (!existingB64.isNullOrBlank()) {
+                                onSaveAsset(slot, existingB64, labelText.trim().ifBlank { slot.label }, walkable)
+                            } else {
+                                onNotify("Ahora toca Pintar o Galería para crear su imagen.")
+                            }
+                            editingCustomTile = null
+                        }) { Text("Guardar") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { editingCustomTile = null }) { Text("Cancelar") }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimationPreviewCard(
+    title: String,
+    frameIds: List<String>,
+    assetMap: Map<String, SpriteAsset>,
+    icon: ImageVector,
+    showSphereArc: Boolean
+) {
+    var frameIdx by remember { mutableIntStateOf(0) }
+    LaunchedEffect(frameIds) {
+        while (true) {
+            delay(300)
+            frameIdx = (frameIdx + 1) % frameIds.size
+        }
+    }
+    val bitmaps = remember(assetMap, frameIds) {
+        frameIds.map { SpriteCodec.decodeBase64ToImageBitmap(assetMap[it]?.spriteBase64) }
+    }
+    val currentBmp = bitmaps.getOrNull(frameIdx) ?: bitmaps.firstOrNull { it != null }
+    val filledCount = bitmaps.count { it != null }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                    if (currentBmp != null) {
+                        val side = minOf(size.width, size.height).roundToInt().coerceAtLeast(1)
+                        val ox = ((size.width - side) / 2f).roundToInt()
+                        val oy = ((size.height - side) / 2f).roundToInt()
+                        drawImage(
+                            image = currentBmp,
+                            dstOffset = IntOffset(ox, oy),
+                            dstSize = IntSize(side, side),
+                            filterQuality = FilterQuality.None
+                        )
+                    } else {
+                        drawCharacterSprite(
+                            left = 0f,
+                            top = 0f,
+                            tileSize = size.width,
+                            facing = Facing.DOWN,
+                            styleId = 0,
+                            bobOffset = if (frameIdx == 1) -size.height * 0.06f else 0f,
+                            stepPhase = frameIdx % 2
+                        )
+                    }
+                    if (showSphereArc && frameIdx == 2) {
+                        drawCircle(
+                            color = Color(0xFFEF4444),
+                            radius = size.minDimension * 0.14f,
+                            center = Offset(size.width * 0.78f, size.height * 0.25f)
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = size.minDimension * 0.06f,
+                            center = Offset(size.width * 0.78f, size.height * 0.25f)
+                        )
+                    }
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    "Frame ${frameIdx + 1}/${frameIds.size} · $filledCount/${frameIds.size} sprites personalizados",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomObjectRow(
+    slot: SpriteSlotSpec,
+    label: String,
+    walkable: Boolean,
+    customBase64: String?,
+    onEditMeta: () -> Unit,
+    onToggleWalkable: () -> Unit,
+    onPaint: () -> Unit,
+    onImport: () -> Unit,
+    onCleanBg: (() -> Unit)?,
+    onReset: () -> Unit
+) {
+    val customBitmap = remember(customBase64) { SpriteCodec.decodeBase64ToImageBitmap(customBase64) }
+    val isCustom = !customBase64.isNullOrBlank()
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("custom_obj_${slot.id}")
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(
+                            width = if (isCustom) 2.dp else 1.dp,
+                            color = if (isCustom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            shape = RoundedCornerShape(12.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+                        drawPixelTile(
+                            tile = TileType.GRASS,
+                            theme = MapTheme.EMERALD,
+                            left = 0f,
+                            top = 0f,
+                            tileSize = size.width
+                        )
+                        if (customBitmap != null) {
+                            drawImage(
+                                image = customBitmap,
+                                dstOffset = IntOffset.Zero,
+                                dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
+                                filterQuality = FilterQuality.None
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (walkable) "Caminable · Ranura mapa #${(slot.customTileIndex ?: 0) + 1}"
+                        else "Sólido · Ranura mapa #${(slot.customTileIndex ?: 0) + 1}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isCustom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onEditMeta) {
+                    Icon(Icons.Rounded.Edit, contentDescription = "Renombrar $label")
+                }
+                FilledTonalIconButton(onClick = onPaint) {
+                    Icon(Icons.Rounded.Brush, contentDescription = "Pintar $label")
+                }
+                IconButton(onClick = onImport) {
+                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = "Importar $label sin fondo")
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = walkable,
+                    onClick = onToggleWalkable,
+                    label = { Text(if (walkable) "Caminable" else "Sólido", style = MaterialTheme.typography.labelSmall) }
+                )
+                if (onCleanBg != null) {
+                    FilterChip(
+                        selected = false,
+                        onClick = onCleanBg,
+                        leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                        label = { Text("Quitar fondo", style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+                if (isCustom) {
+                    TextButton(onClick = onReset) {
+                        Text("Borrar", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }
@@ -447,6 +854,7 @@ private fun SpriteAssetRow(
     customBase64: String?,
     onPaint: () -> Unit,
     onImport: () -> Unit,
+    onCleanBg: (() -> Unit)?,
     onReset: () -> Unit
 ) {
     val customBitmap = remember(customBase64) { SpriteCodec.decodeBase64ToImageBitmap(customBase64) }
@@ -459,106 +867,119 @@ private fun SpriteAssetRow(
             .fillMaxWidth()
             .testTag("asset_card_${slot.id}")
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(
-                        width = if (isCustom) 2.dp else 1.dp,
-                        color = if (isCustom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                        shape = RoundedCornerShape(12.dp)
-                    ),
-                contentAlignment = Alignment.Center
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Canvas(
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(if (slot.tileType != null) 2.dp else 6.dp)
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(
+                            width = if (isCustom) 2.dp else 1.dp,
+                            color = if (isCustom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            shape = RoundedCornerShape(12.dp)
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    val tile = slot.tileType
-                    if (tile != null) {
-                        drawPixelTile(
-                            tile = tile,
-                            theme = MapTheme.EMERALD,
-                            left = 0f,
-                            top = 0f,
-                            tileSize = size.width,
-                            customBitmap = customBitmap
-                        )
-                    } else {
-                        drawPixelTile(
-                            tile = TileType.GRASS,
-                            theme = MapTheme.EMERALD,
-                            left = 0f,
-                            top = 0f,
-                            tileSize = size.width
-                        )
-                        drawCharacterSprite(
-                            left = 0f,
-                            top = 0f,
-                            tileSize = size.width,
-                            facing = Facing.DOWN,
-                            styleId = slot.characterStyleId ?: 0,
-                            customBitmap = customBitmap
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(if (slot.tileType != null) 2.dp else 6.dp)
+                    ) {
+                        val tile = slot.tileType
+                        if (tile != null) {
+                            drawPixelTile(
+                                tile = tile,
+                                theme = MapTheme.EMERALD,
+                                left = 0f,
+                                top = 0f,
+                                tileSize = size.width,
+                                customBitmap = customBitmap
+                            )
+                        } else {
+                            drawPixelTile(
+                                tile = TileType.GRASS,
+                                theme = MapTheme.EMERALD,
+                                left = 0f,
+                                top = 0f,
+                                tileSize = size.width
+                            )
+                            drawCharacterSprite(
+                                left = 0f,
+                                top = 0f,
+                                tileSize = size.width,
+                                facing = Facing.DOWN,
+                                styleId = slot.characterStyleId ?: 0,
+                                customBitmap = customBitmap
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = slot.label,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = slot.description,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (isCustom) "Personalizado" else "Retro por defecto",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isCustom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                    )
+                }
+
+                FilledTonalIconButton(
+                    onClick = onPaint,
+                    modifier = Modifier.testTag("asset_paint_${slot.id}")
+                ) {
+                    Icon(Icons.Rounded.Brush, contentDescription = "Pintar ${slot.label}")
+                }
+
+                IconButton(
+                    onClick = onImport,
+                    modifier = Modifier.testTag("asset_gallery_${slot.id}")
+                ) {
+                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = "Galería para ${slot.label}")
+                }
+
+                if (isCustom) {
+                    IconButton(
+                        onClick = onReset,
+                        modifier = Modifier.testTag("asset_reset_${slot.id}")
+                    ) {
+                        Icon(
+                            Icons.Rounded.RestartAlt,
+                            contentDescription = "Restaurar ${slot.label}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
-
-            Spacer(Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = slot.label,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = slot.description,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (isCustom) "Personalizado" else "Retro 16×16",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isCustom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
-                )
-            }
-
-            FilledTonalIconButton(
-                onClick = onPaint,
-                modifier = Modifier.testTag("asset_paint_${slot.id}")
-            ) {
-                Icon(Icons.Rounded.Brush, contentDescription = "Pintar ${slot.label}")
-            }
-
-            IconButton(
-                onClick = onImport,
-                modifier = Modifier.testTag("asset_gallery_${slot.id}")
-            ) {
-                Icon(Icons.Rounded.PhotoLibrary, contentDescription = "Galería para ${slot.label}")
-            }
-
-            if (isCustom) {
-                IconButton(
-                    onClick = onReset,
-                    modifier = Modifier.testTag("asset_reset_${slot.id}")
+            if (isCustom && onCleanBg != null) {
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                 ) {
-                    Icon(
-                        Icons.Rounded.RestartAlt,
-                        contentDescription = "Restaurar ${slot.label}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    FilterChip(
+                        selected = false,
+                        onClick = onCleanBg,
+                        leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                        label = { Text("Re-analizar y quitar fondo", style = MaterialTheme.typography.labelSmall) }
                     )
                 }
             }

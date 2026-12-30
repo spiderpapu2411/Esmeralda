@@ -102,7 +102,13 @@ enum class TileType(val id: Int, val label: String, val walkable: Boolean) {
     FLOWER(8, "Flor", true);
 
     companion object {
+        const val CUSTOM_TILE_BASE = 9
+        const val CUSTOM_TILE_COUNT = 9
+
         fun fromId(id: Int): TileType = entries.firstOrNull { it.id == id } ?: GRASS
+        fun isCustomTileId(id: Int): Boolean = id in CUSTOM_TILE_BASE until (CUSTOM_TILE_BASE + CUSTOM_TILE_COUNT)
+        fun customTileIndex(id: Int): Int = id - CUSTOM_TILE_BASE
+        fun customTileIdForIndex(idx: Int): Int = CUSTOM_TILE_BASE + idx.coerceIn(0, CUSTOM_TILE_COUNT - 1)
     }
 }
 
@@ -244,6 +250,8 @@ data class Creature(
     val moves: List<MoveData> = listOf(MoveData()),
     val frontSpriteBase64: String? = null,
     val backSpriteBase64: String? = null,
+    val followSpriteBase64: String? = null,
+    val followWalkSpriteBase64: String? = null,
     val silhouetteId: Int = 0,
     val accentColorHex: String = "#10B981",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -338,6 +346,7 @@ data class SpriteAsset(
     val category: String = SpriteAssetSlots.CATEGORY_TILE,
     val label: String = "",
     val spriteBase64: String = "",
+    val walkable: Boolean? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -348,16 +357,27 @@ data class SpriteSlotSpec(
     val label: String,
     val description: String,
     val tileType: TileType? = null,
-    val characterStyleId: Int? = null
+    val characterStyleId: Int? = null,
+    val customTileIndex: Int? = null,
+    val defaultWalkable: Boolean = false
 )
 
 object SpriteAssetSlots {
     const val CATEGORY_TILE = "tile"
+    const val CATEGORY_CUSTOM_TILE = "custom_tile"
     const val CATEGORY_PLAYER = "player"
     const val CATEGORY_NPC = "npc"
+    const val CATEGORY_ANIM = "anim"
 
     fun tileAssetId(tileType: TileType): String = "tile_${tileType.id}"
+    fun customTileAssetId(idx: Int): String = "custom_tile_${idx.coerceIn(0, TileType.CUSTOM_TILE_COUNT - 1)}"
     const val PLAYER_ASSET_ID = "player"
+    const val PLAYER_WALK_1_ID = "player_walk_1"
+    const val PLAYER_WALK_2_ID = "player_walk_2"
+    const val PLAYER_THROW_1_ID = "player_throw_1"
+    const val PLAYER_THROW_2_ID = "player_throw_2"
+    const val PLAYER_THROW_3_ID = "player_throw_3"
+
     fun npcAssetId(styleId: Int): String = "npc_${styleId.coerceIn(0, 5)}"
 
     val tileSlots: List<SpriteSlotSpec> = listOf(
@@ -372,12 +392,65 @@ object SpriteAssetSlots {
         SpriteSlotSpec(tileAssetId(TileType.FLOWER), CATEGORY_TILE, "Flor", "Flores decorativas", tileType = TileType.FLOWER)
     )
 
+    val customTileSlots: List<SpriteSlotSpec> = (0 until TileType.CUSTOM_TILE_COUNT).map { idx ->
+        SpriteSlotSpec(
+            id = customTileAssetId(idx),
+            category = CATEGORY_CUSTOM_TILE,
+            label = "Objeto ${idx + 1}",
+            description = "Tile / decoración personalizada para el mapa",
+            customTileIndex = idx,
+            defaultWalkable = idx % 2 == 1
+        )
+    }
+
     val playerSlot: SpriteSlotSpec = SpriteSlotSpec(
         id = PLAYER_ASSET_ID,
         category = CATEGORY_PLAYER,
-        label = "Protagonista",
-        description = "Tu personaje principal al caminar",
+        label = "Protagonista (Sprite 1)",
+        description = "Quieto / base al caminar",
         characterStyleId = 0
+    )
+
+    val playerWalkSlots: List<SpriteSlotSpec> = listOf(
+        playerSlot,
+        SpriteSlotSpec(
+            id = PLAYER_WALK_1_ID,
+            category = CATEGORY_ANIM,
+            label = "Caminar — Sprite 2",
+            description = "Paso izquierdo al avanzar",
+            characterStyleId = 0
+        ),
+        SpriteSlotSpec(
+            id = PLAYER_WALK_2_ID,
+            category = CATEGORY_ANIM,
+            label = "Caminar — Sprite 3",
+            description = "Paso derecho al avanzar",
+            characterStyleId = 0
+        )
+    )
+
+    val battleThrowSlots: List<SpriteSlotSpec> = listOf(
+        SpriteSlotSpec(
+            id = PLAYER_THROW_1_ID,
+            category = CATEGORY_ANIM,
+            label = "Pelea — Sprite 1",
+            description = "Pose inicial antes de lanzar esfera",
+            characterStyleId = 0
+        ),
+        SpriteSlotSpec(
+            id = PLAYER_THROW_2_ID,
+            category = CATEGORY_ANIM,
+            label = "Pelea — Sprite 2",
+            description = "Preparando el brazo con la esfera",
+            characterStyleId = 0
+        ),
+        SpriteSlotSpec(
+            id = PLAYER_THROW_3_ID,
+            category = CATEGORY_ANIM,
+            label = "Pelea — Sprite 3",
+            description = "Momento de lanzar la esfera",
+            characterStyleId = 0
+        )
     )
 
     val npcSlots: List<SpriteSlotSpec> = listOf(

@@ -223,11 +223,17 @@ class StudioViewModel(private val repository: GameRepository) : ViewModel() {
         }
     }
 
-    fun saveAsset(assetId: String, category: String, label: String, spriteBase64: String) {
+    fun saveAsset(
+        assetId: String,
+        category: String,
+        label: String,
+        spriteBase64: String,
+        walkable: Boolean? = null
+    ) {
         val pid = _selectedProjectId.value ?: return
         viewModelScope.launch {
             _isBusy.value = true
-            val result = repository.saveAsset(pid, assetId, category, label, spriteBase64)
+            val result = repository.saveAsset(pid, assetId, category, label, spriteBase64, walkable)
             _isBusy.value = false
             result.onSuccess { _messages.tryEmit("Sprite \"$label\" guardado.") }
                 .onFailure { err -> _messages.tryEmit(err.localizedMessage ?: "No se pudo guardar el sprite.") }

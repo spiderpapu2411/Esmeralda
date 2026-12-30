@@ -374,6 +374,143 @@ private fun DrawScope.drawPortalFrame(left: Float, top: Float, tileSize: Float, 
 }
 
 /**
+ * Draws either a built-in tile (0..8) or a user-created custom object tile (9..17)
+ * layered neatly over the current biome's ground color.
+ */
+fun DrawScope.drawPixelTileById(
+    tileId: Int,
+    theme: MapTheme,
+    left: Float,
+    top: Float,
+    tileSize: Float,
+    isPortal: Boolean = false,
+    animTick: Int = 0,
+    customBitmaps: Map<String, ImageBitmap?> = emptyMap(),
+    customGroundColor: Color? = null
+) {
+    if (!TileType.isCustomTileId(tileId)) {
+        val tile = TileType.fromId(tileId)
+        drawPixelTile(
+            tile = tile,
+            theme = theme,
+            left = left,
+            top = top,
+            tileSize = tileSize,
+            isPortal = isPortal,
+            animTick = animTick,
+            customBitmap = customBitmaps["tile_${tile.id}"],
+            customGroundColor = customGroundColor
+        )
+        return
+    }
+
+    val idx = TileType.customTileIndex(tileId)
+    val unit = tileSize / 16f
+    // Always paint ground first so transparent custom objects sit naturally on the map
+    drawPixelTile(
+        tile = TileType.GRASS,
+        theme = theme,
+        left = left,
+        top = top,
+        tileSize = tileSize,
+        isPortal = false,
+        animTick = animTick,
+        customBitmap = customBitmaps["tile_0"],
+        customGroundColor = customGroundColor
+    )
+
+    val customBmp = customBitmaps["custom_tile_$idx"]
+    if (customBmp != null) {
+        drawImage(
+            image = customBmp,
+            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+            dstSize = IntSize(tileSize.roundToInt().coerceAtLeast(1), tileSize.roundToInt().coerceAtLeast(1)),
+            filterQuality = FilterQuality.None
+        )
+    } else {
+        // Clean pixel badge placeholder until the user draws/imports the object sprite
+        drawRoundRect(
+            color = Color(0xFF1F2937).copy(alpha = 0.55f),
+            topLeft = Offset(left + unit * 2f, top + unit * 2f),
+            size = Size(tileSize - unit * 4f, tileSize - unit * 4f),
+            cornerRadius = CornerRadius(unit * 2f, unit * 2f)
+        )
+        drawRoundRect(
+            color = Color(0xFF6EE7B7).copy(alpha = 0.85f),
+            topLeft = Offset(left + unit * 2f, top + unit * 2f),
+            size = Size(tileSize - unit * 4f, tileSize - unit * 4f),
+            cornerRadius = CornerRadius(unit * 2f, unit * 2f),
+            style = Stroke(width = unit * 0.9f)
+        )
+        px(left, top, unit, 7, 5, 2, 6, Color(0xFF6EE7B7))
+        px(left, top, unit, 5, 7, 6, 2, Color(0xFF6EE7B7))
+    }
+
+    if (isPortal) drawPortalFrame(left, top, tileSize, unit)
+}
+
+/**
+ * Draws the player's companion creature walking behind them on the overworld.
+ * Uses the creature's dedicated follow sprite if set, otherwise falls back to front sprite or silhouette.
+ */
+fun DrawScope.drawFollowCreature(
+    left: Float,
+    top: Float,
+    tileSize: Float,
+    creature: Creature?,
+    customBitmap: ImageBitmap?,
+    bobOffset: Float = 0f
+) {
+    val unit = tileSize / 16f
+    val y = top + bobOffset
+
+    // Soft grounded shadow under companion
+    drawOval(
+        color = Color.Black.copy(alpha = 0.28f),
+        topLeft = Offset(left + unit * 3f, top + unit * 12.8f),
+        size = Size(unit * 10f, unit * 2.5f)
+    )
+
+    if (customBitmap != null) {
+        val pad = (tileSize * 0.06f).roundToInt()
+        val drawSide = (tileSize.roundToInt() - pad * 2).coerceAtLeast(1)
+        drawImage(
+            image = customBitmap,
+            dstOffset = IntOffset(left.roundToInt() + pad, y.roundToInt() + pad / 2),
+            dstSize = IntSize(drawSide, drawSide),
+            filterQuality = FilterQuality.None
+        )
+    } else if (creature != null) {
+        val silhouette = SpriteCodec.silhouetteGrid(creature.silhouetteId)
+        val accent = parseHexColor(creature.accentColorHex)
+        val rows = silhouette.size
+        val cols = silhouette.firstOrNull()?.length ?: 12
+        val inner = tileSize * 0.78f
+        val cell = minOf(inner / cols, inner / rows)
+        val ox = left + (tileSize - cell * cols) / 2f
+        val oy = y + (tileSize - cell * rows) / 2f
+        for (r in 0 until rows) {
+            val line = silhouette[r]
+            for (c in 0 until line.length) {
+                if (line[c] == '1') {
+                    drawRect(
+                        color = accent,
+                        topLeft = Offset(ox + c * cell, oy + r * cell),
+                        size = Size(cell + 0.5f, cell + 0.5f)
+                    )
+                } else if (line[c] == '0') {
+                    drawRect(
+                        color = Color.White,
+                        topLeft = Offset(ox + c * cell, oy + r * cell),
+                        size = Size(cell + 0.5f, cell + 0.5f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * Draws a rich 16x16 GBA-inspired retro RPG overworld character (protagonist or NPC/trainer).
  * Supports custom user-drawn/imported sprites with crisp FilterQuality.None scaling.
  */

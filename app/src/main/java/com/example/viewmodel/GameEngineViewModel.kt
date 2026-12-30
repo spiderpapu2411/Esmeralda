@@ -49,11 +49,17 @@ data class GameSessionState(
     val creatures: Map<String, Creature> = emptyMap(),
     val trainers: List<Trainer> = emptyList(),
     val customAssets: Map<String, String> = emptyMap(),
+    val customTileWalkable: Map<Int, Boolean> = emptyMap(),
     val currentMapId: String = "",
     val playerX: Int = 5,
     val playerY: Int = 5,
+    val prevPlayerX: Int = 5,
+    val prevPlayerY: Int = 5,
+    val prevFacing: Facing = Facing.DOWN,
+    val followEnabled: Boolean = true,
     val facing: Facing = Facing.DOWN,
     val stepPhase: Int = 0,
+    val stepCount: Int = 0,
     val party: List<PartyMember> = emptyList(),
     val defeatedTrainerIds: Set<String> = emptySet(),
     val potions: Int = 5,
@@ -85,6 +91,7 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
         creatures: List<Creature>,
         trainers: List<Trainer>,
         customAssets: Map<String, String> = emptyMap(),
+        customTileWalkable: Map<Int, Boolean> = emptyMap(),
         loadSave: SaveSlot?
     ) {
         val mapById = maps.associateBy { it.id }
@@ -117,8 +124,11 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
         val startX = loadSave?.playerX ?: project.startX
         val startY = loadSave?.playerY ?: project.startY
         val clampedMap = mapById[initialMapId]
-        val safeX = if (clampedMap != null) startX.coerceIn(1, clampedMap.width - 2) else startX
-        val safeY = if (clampedMap != null) startY.coerceIn(1, clampedMap.height - 2) else startY
+        val safeX = if (clampedMap != null) startX.coerceIn(1, (clampedMap.width - 2).coerceAtLeast(1)) else startX
+        val safeY = if (clampedMap != null) startY.coerceIn(1, (clampedMap.height - 2).coerceAtLeast(1)) else startY
+        val startFacing = Facing.fromKey(loadSave?.facing)
+        val followerX = (safeX - startFacing.dx).coerceIn(0, ((clampedMap?.width ?: 16) - 1).coerceAtLeast(0))
+        val followerY = (safeY - startFacing.dy).coerceIn(0, ((clampedMap?.height ?: 12) - 1).coerceAtLeast(0))
 
         _state.value = GameSessionState(
             projectId = project.id,
@@ -127,10 +137,15 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
             creatures = creatureById,
             trainers = trainers,
             customAssets = customAssets,
+            customTileWalkable = customTileWalkable,
             currentMapId = initialMapId,
             playerX = safeX,
             playerY = safeY,
-            facing = Facing.fromKey(loadSave?.facing),
+            prevPlayerX = followerX,
+            prevPlayerY = followerY,
+            prevFacing = startFacing,
+            followEnabled = true,
+            facing = startFacing,
             party = initialParty,
             defeatedTrainerIds = loadSave?.defeatedTrainerIds?.toSet() ?: emptySet(),
             potions = loadSave?.potions ?: 5,
@@ -139,6 +154,16 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
             basePlaySeconds = loadSave?.playSeconds ?: 0,
             startTimeMs = System.currentTimeMillis()
         )
+    }
+
+    fun toggleFollowCreature() {
+        _state.update {
+            val next = !it.followEnabled
+            it.copy(
+                followEnabled = next,
+                toast = if (next) "Tu criatura te seguirá" else "Criatura guardada"
+            )
+        }
     }
 
     fun step(direction: Facing) {
@@ -152,9 +177,18 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
         val blockingTrainer = current.trainers.firstOrNull {
             it.mapId == map.id && it.posX == nx && it.posY == ny
         }
-        val tile = map.tileAt(nx, ny)
+        val tilesArr = map.tileArray()
+        val rawTileId = if (nx in 0 until map.width && ny in 0 until map.height) {
+            tilesArr[ny * map.width + nx]
+        } else TileType.TREE.id
+        val isWalkable = if (TileType.isCustomTileId(rawTileId)) {
+            current.customTileWalkable[rawTileId] ?: false
+        } else {
+            TileType.fromId(rawTileId).walkable
+        }
+        val tile = TileType.fromId(rawTileId)
 
-        if (!tile.walkable || blockingTrainer != null) {
+        if (!isWalkable || blockingTrainer != null) {
             _state.update { it.copy(facing = direction) }
             return
         }
@@ -163,13 +197,19 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
         val portal = map.portals.firstOrNull { it.fromX == nx && it.fromY == ny }
         if (portal != null && current.maps.containsKey(portal.targetMapId)) {
             val destMap = current.maps[portal.targetMapId]!!
+            val dx = portal.targetX.coerceIn(0, destMap.width - 1)
+            val dy = portal.targetY.coerceIn(0, destMap.height - 1)
             _state.update {
                 it.copy(
                     currentMapId = portal.targetMapId,
-                    playerX = portal.targetX.coerceIn(0, destMap.width - 1),
-                    playerY = portal.targetY.coerceIn(0, destMap.height - 1),
+                    playerX = dx,
+                    playerY = dy,
+                    prevPlayerX = dx,
+                    prevPlayerY = dy,
+                    prevFacing = direction,
                     facing = direction,
                     stepPhase = (it.stepPhase + 1) % 2,
+                    stepCount = it.stepCount + 1,
                     toast = "→ ${destMap.name}"
                 )
             }
@@ -178,16 +218,20 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
 
         _state.update {
             it.copy(
+                prevPlayerX = it.playerX,
+                prevPlayerY = it.playerY,
+                prevFacing = it.facing,
                 playerX = nx,
                 playerY = ny,
                 facing = direction,
                 stepPhase = (it.stepPhase + 1) % 2,
+                stepCount = it.stepCount + 1,
                 toast = null
             )
         }
 
         // Tall grass wild encounter roll (~22% per step)
-        if (tile == TileType.TALL_GRASS && map.encounters.isNotEmpty() && current.party.any { it.currentHp > 0 }) {
+        if (!TileType.isCustomTileId(rawTileId) && tile == TileType.TALL_GRASS && map.encounters.isNotEmpty() && current.party.any { it.currentHp > 0 }) {
             if (Random.nextFloat() < 0.22f) {
                 triggerWildEncounter(map)
             }

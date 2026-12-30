@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -78,7 +79,7 @@ import kotlinx.coroutines.launch
 fun CreatureEditorScreen(
     initial: Creature,
     onBack: () -> Unit,
-    onOpenPixelEditor: (draft: Creature, isBackSlot: Boolean, currentBase64: String?) -> Unit,
+    onOpenPixelEditor: (draft: Creature, slotKey: String, currentBase64: String?) -> Unit,
     onSave: (Creature) -> Unit,
     onNotify: (String) -> Unit
 ) {
@@ -97,29 +98,60 @@ fun CreatureEditorScreen(
     var silhouetteId by remember(initial.id) { mutableIntStateOf(initial.silhouetteId) }
     var frontBase64 by remember(initial.id, initial.frontSpriteBase64) { mutableStateOf(initial.frontSpriteBase64) }
     var backBase64 by remember(initial.id, initial.backSpriteBase64) { mutableStateOf(initial.backSpriteBase64) }
+    var followBase64 by remember(initial.id, initial.followSpriteBase64) { mutableStateOf(initial.followSpriteBase64) }
+    var followWalkBase64 by remember(initial.id, initial.followWalkSpriteBase64) { mutableStateOf(initial.followWalkSpriteBase64) }
+    var bgTolerance by remember { mutableIntStateOf(46) }
     val moves = remember(initial.id) {
         mutableStateListOf<MoveData>().apply {
             addAll(initial.moves.ifEmpty { listOf(MoveData("Placaje", ElementType.NORMAL.key, 35, 100)) })
         }
     }
 
-    var pickingBackSlot by remember { mutableStateOf(false) }
+    var pickingSlotKey by remember { mutableStateOf("front") }
     var pickingTypeForMoveIdx by remember { mutableStateOf<Int?>(null) }
 
-    // Zero-permission Android Photo Picker (Google Play policy compliant!)
+    // Zero-permission Android Photo Picker with smart border background analysis & removal
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val res = SpriteCodec.importFromUri(context, uri, targetSize = SpriteCodec.MAX_IMPORT_SIZE)
+                val res = SpriteCodec.importFromUri(
+                    context = context,
+                    uri = uri,
+                    targetSize = SpriteCodec.MAX_IMPORT_SIZE,
+                    removeSolidBg = true,
+                    bgTolerance = bgTolerance
+                )
                 res.onSuccess { encoded ->
-                    if (pickingBackSlot) backBase64 = encoded else frontBase64 = encoded
-                    onNotify("Imagen convertida a sprite pixel art.")
+                    when (pickingSlotKey) {
+                        "back" -> backBase64 = encoded
+                        "follow" -> followBase64 = encoded
+                        "follow_walk" -> followWalkBase64 = encoded
+                        else -> frontBase64 = encoded
+                    }
+                    onNotify("Imagen analizada, sin fondo y centrada.")
                 }.onFailure {
                     onNotify("No se pudo importar esa imagen.")
                 }
             }
+        }
+    }
+
+    fun cleanExisting(slotKey: String, currentB64: String?) {
+        if (currentB64.isNullOrBlank()) return
+        scope.launch {
+            SpriteCodec.removeBackgroundFromBase64(currentB64, SpriteCodec.MAX_IMPORT_SIZE, bgTolerance)
+                .onSuccess { cleaned ->
+                    when (slotKey) {
+                        "back" -> backBase64 = cleaned
+                        "follow" -> followBase64 = cleaned
+                        "follow_walk" -> followWalkBase64 = cleaned
+                        else -> frontBase64 = cleaned
+                    }
+                    onNotify("Fondo analizado y quitado.")
+                }
+                .onFailure { onNotify("No se pudo limpiar el fondo.") }
         }
     }
 
@@ -134,6 +166,8 @@ fun CreatureEditorScreen(
         moves = moves.toList(),
         frontSpriteBase64 = frontBase64,
         backSpriteBase64 = backBase64,
+        followSpriteBase64 = followBase64,
+        followWalkSpriteBase64 = followWalkBase64,
         silhouetteId = silhouetteId,
         accentColorHex = elementType.hex
     )
@@ -161,6 +195,8 @@ fun CreatureEditorScreen(
                                     moves = moves.toList().ifEmpty { listOf(MoveData()) },
                                     frontSpriteBase64 = frontBase64,
                                     backSpriteBase64 = backBase64,
+                                    followSpriteBase64 = followBase64,
+                                    followWalkSpriteBase64 = followWalkBase64,
                                     silhouetteId = silhouetteId,
                                     accentColorHex = elementType.hex
                                 )
@@ -195,12 +231,27 @@ fun CreatureEditorScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("Ranuras de sprite", style = MaterialTheme.typography.titleMedium)
+                    Text("Sprites de combate", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Sube una imagen desde tu galería o píntala píxel a píxel. Si dejas la ranura trasera vacía se usará la frontal.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        "Al importar desde la galería se analiza el borde y se quita el fondo automáticamente (también puedes usar 'Quitar fondo').",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("Sensibilidad:", style = MaterialTheme.typography.labelSmall)
+                        listOf(28 to "Suave", 46 to "Media", 68 to "Fuerte").forEach { (tol, label) ->
+                            FilterChip(
+                                selected = bgTolerance == tol,
+                                onClick = { bgTolerance = tol },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -208,30 +259,34 @@ fun CreatureEditorScreen(
                         SpriteSlotCard(
                             label = "Frente",
                             creature = previewCreature,
+                            overrideBase64 = frontBase64,
                             preferBack = false,
                             hasArt = !frontBase64.isNullOrBlank(),
                             onGallery = {
-                                pickingBackSlot = false
+                                pickingSlotKey = "front"
                                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             },
                             onDraw = {
-                                onOpenPixelEditor(previewCreature, false, frontBase64)
+                                onOpenPixelEditor(previewCreature, "front", frontBase64)
                             },
+                            onCleanBg = { cleanExisting("front", frontBase64) },
                             onClear = { frontBase64 = null },
                             modifier = Modifier.weight(1f)
                         )
                         SpriteSlotCard(
-                            label = "Espalda (opcional)",
+                            label = "Espalda",
                             creature = previewCreature,
+                            overrideBase64 = backBase64,
                             preferBack = true,
                             hasArt = !backBase64.isNullOrBlank(),
                             onGallery = {
-                                pickingBackSlot = true
+                                pickingSlotKey = "back"
                                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             },
                             onDraw = {
-                                onOpenPixelEditor(previewCreature, true, backBase64 ?: frontBase64)
+                                onOpenPixelEditor(previewCreature, "back", backBase64 ?: frontBase64)
                             },
+                            onCleanBg = { cleanExisting("back", backBase64) },
                             onClear = { backBase64 = null },
                             modifier = Modifier.weight(1f)
                         )
@@ -250,26 +305,83 @@ fun CreatureEditorScreen(
                             )
                         }
                     }
-                    // Quick links to filtered open-license monster sprite searches
+                    // Quick links to 100% free mobile-friendly sprite sites
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(onClick = { uriHandler.openUri("https://itch.io/game-assets/tag-monster/tag-pixel-art/free") }) {
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Monstruos itch.io")
-                        }
-                        OutlinedButton(onClick = { uriHandler.openUri("https://opengameart.org/art-search?keys=monster+sprite") }) {
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("OpenGameArt Criaturas")
-                        }
                         OutlinedButton(onClick = { uriHandler.openUri("https://kenney.nl/assets") }) {
                             Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Kenney CC0")
                         }
+                        OutlinedButton(onClick = { uriHandler.openUri("https://itch.io/game-assets/free/tag-cc0") }) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("itch.io Gratis CC0")
+                        }
+                        OutlinedButton(onClick = { uriHandler.openUri("https://craftpix.net/freebies/") }) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("CraftPix Gratis")
+                        }
+                    }
+                }
+            }
+
+            // Overworld Follow Sprites card (separate from battle sprite!)
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Sprite al seguirte en el mapa", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Usa un sprite diferente (ej. mini overworld) para cuando esta criatura camine detrás del entrenador fuera de pelea. Si lo dejas vacío usa el frontal.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SpriteSlotCard(
+                            label = "Seguir 1",
+                            creature = previewCreature,
+                            overrideBase64 = followBase64,
+                            preferBack = false,
+                            hasArt = !followBase64.isNullOrBlank(),
+                            onGallery = {
+                                pickingSlotKey = "follow"
+                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            onDraw = {
+                                onOpenPixelEditor(previewCreature, "follow", followBase64 ?: frontBase64)
+                            },
+                            onCleanBg = { cleanExisting("follow", followBase64) },
+                            onClear = { followBase64 = null },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SpriteSlotCard(
+                            label = "Seguir 2 (paso)",
+                            creature = previewCreature,
+                            overrideBase64 = followWalkBase64,
+                            preferBack = false,
+                            hasArt = !followWalkBase64.isNullOrBlank(),
+                            onGallery = {
+                                pickingSlotKey = "follow_walk"
+                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            onDraw = {
+                                onOpenPixelEditor(previewCreature, "follow_walk", followWalkBase64 ?: followBase64 ?: frontBase64)
+                            },
+                            onCleanBg = { cleanExisting("follow_walk", followWalkBase64) },
+                            onClear = { followWalkBase64 = null },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -493,13 +605,20 @@ fun CreatureEditorScreen(
 private fun SpriteSlotCard(
     label: String,
     creature: Creature,
+    overrideBase64: String? = null,
     preferBack: Boolean,
     hasArt: Boolean,
     onGallery: () -> Unit,
     onDraw: () -> Unit,
+    onCleanBg: () -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val previewTarget = remember(creature, overrideBase64, preferBack) {
+        if (!overrideBase64.isNullOrBlank()) {
+            creature.copy(frontSpriteBase64 = overrideBase64, backSpriteBase64 = overrideBase64)
+        } else creature
+    }
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
@@ -523,7 +642,7 @@ private fun SpriteSlotCard(
             contentAlignment = Alignment.Center
         ) {
             CreatureSpriteView(
-                creature = creature,
+                creature = previewTarget,
                 preferBack = preferBack,
                 modifier = Modifier
                     .fillMaxSize()
@@ -549,8 +668,16 @@ private fun SpriteSlotCard(
             Text("Galería", style = MaterialTheme.typography.labelSmall)
         }
         if (hasArt) {
-            TextButton(onClick = onClear) {
-                Text("Quitar", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(onClick = onCleanBg) {
+                    Text("Sin fondo", style = MaterialTheme.typography.labelSmall)
+                }
+                TextButton(onClick = onClear) {
+                    Text("Quitar", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }

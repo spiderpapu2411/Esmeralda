@@ -80,6 +80,8 @@ service cloud.firestore {
         data.moves[0] is map &&
         (!('frontSpriteBase64' in data) || data.frontSpriteBase64 == null || (data.frontSpriteBase64 is string && data.frontSpriteBase64.size() <= 120000)) &&
         (!('backSpriteBase64' in data) || data.backSpriteBase64 == null || (data.backSpriteBase64 is string && data.backSpriteBase64.size() <= 120000)) &&
+        (!('followSpriteBase64' in data) || data.followSpriteBase64 == null || (data.followSpriteBase64 is string && data.followSpriteBase64.size() <= 120000)) &&
+        (!('followWalkSpriteBase64' in data) || data.followWalkSpriteBase64 == null || (data.followWalkSpriteBase64 is string && data.followWalkSpriteBase64.size() <= 120000)) &&
         data.silhouetteId is int && data.silhouetteId >= 0 && data.silhouetteId <= 7 &&
         data.accentColorHex is string && data.accentColorHex.matches('^#[0-9A-Fa-f]{6}$') &&
         isValidTimestamp(data.createdAt) &&
@@ -127,9 +129,10 @@ service cloud.firestore {
     function isValidAsset(data, userId, projectId) {
       return data.userId == userId &&
         data.projectId == projectId &&
-        data.category is string && data.category in ['tile', 'player', 'npc'] &&
+        data.category is string && data.category in ['tile', 'player', 'npc', 'custom_tile', 'anim'] &&
         data.label is string && data.label.size() >= 1 && data.label.size() <= 40 &&
         data.spriteBase64 is string && data.spriteBase64.size() >= 1 && data.spriteBase64.size() <= 120000 &&
+        (!('walkable' in data) || data.walkable == null || data.walkable is bool) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -174,7 +177,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
           isValidId(projectId) && isValidId(creatureId) &&
           incoming().keys().hasAll(['userId', 'projectId', 'name', 'elementType', 'hp', 'attack', 'defense', 'speed', 'moves', 'silhouetteId', 'accentColorHex', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'projectId', 'name', 'elementType', 'hp', 'attack', 'defense', 'speed', 'moves', 'frontSpriteBase64', 'backSpriteBase64', 'silhouetteId', 'accentColorHex', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'name', 'elementType', 'hp', 'attack', 'defense', 'speed', 'moves', 'frontSpriteBase64', 'backSpriteBase64', 'followSpriteBase64', 'followWalkSpriteBase64', 'silhouetteId', 'accentColorHex', 'createdAt', 'updatedAt']) &&
           isValidCreature(incoming(), userId, projectId);
         allow update: if isOwner(userId) &&
           isValidId(projectId) && isValidId(creatureId) &&
@@ -182,7 +185,7 @@ service cloud.firestore {
           incoming().userId == existing().userId &&
           incoming().projectId == existing().projectId &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'elementType', 'hp', 'attack', 'defense', 'speed', 'moves', 'frontSpriteBase64', 'backSpriteBase64', 'silhouetteId', 'accentColorHex', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'elementType', 'hp', 'attack', 'defense', 'speed', 'moves', 'frontSpriteBase64', 'backSpriteBase64', 'followSpriteBase64', 'followWalkSpriteBase64', 'silhouetteId', 'accentColorHex', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(creatureId);
       }
 
@@ -228,7 +231,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
           isValidId(projectId) && isValidId(assetId) &&
           incoming().keys().hasAll(['userId', 'projectId', 'category', 'label', 'spriteBase64', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'projectId', 'category', 'label', 'spriteBase64', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'category', 'label', 'spriteBase64', 'walkable', 'createdAt', 'updatedAt']) &&
           isValidAsset(incoming(), userId, projectId);
         allow update: if isOwner(userId) &&
           isValidId(projectId) && isValidId(assetId) &&
@@ -236,7 +239,7 @@ service cloud.firestore {
           incoming().userId == existing().userId &&
           incoming().projectId == existing().projectId &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['category', 'label', 'spriteBase64', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['category', 'label', 'spriteBase64', 'walkable', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(assetId);
       }
     }

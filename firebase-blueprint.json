@@ -54,6 +54,8 @@
         "moves": { "type": "array", "description": "Lista acotada de hasta 4 ataques." },
         "frontSpriteBase64": { "type": "string", "description": "Sprite frontal PNG compacto en Base64 (opcional)." },
         "backSpriteBase64": { "type": "string", "description": "Sprite trasero PNG compacto en Base64 (opcional)." },
+        "followSpriteBase64": { "type": "string", "description": "Sprite overworld para seguir al entrenador (opcional)." },
+        "followWalkSpriteBase64": { "type": "string", "description": "Segundo frame de caminata para seguir al entrenador (opcional)." },
         "silhouetteId": { "type": "integer" },
         "accentColorHex": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
@@ -113,9 +115,10 @@
       "properties": {
         "userId": { "type": "string" },
         "projectId": { "type": "string" },
-        "category": { "type": "string", "enum": ["tile", "player", "npc"] },
+        "category": { "type": "string", "enum": ["tile", "player", "npc", "custom_tile", "anim"] },
         "label": { "type": "string" },
         "spriteBase64": { "type": "string", "description": "Sprite PNG compacto en Base64 (máx. 120 KB)." },
+        "walkable": { "type": "boolean", "description": "Solo para custom_tile: si el jugador puede caminar encima." },
         "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
       },

@@ -135,10 +135,30 @@ private fun AuthenticatedStudio(uid: String, email: String) {
     val allMaps = (mapsState as? UiState.Success)?.data.orEmpty()
     val allCreatures = (creaturesState as? UiState.Success)?.data.orEmpty()
     val allTrainers = (trainersState as? UiState.Success)?.data.orEmpty()
-    val customAssetMap = remember(assetsState) {
-        (assetsState as? UiState.Success)?.data
-            ?.associate { it.id to it.spriteBase64 }
-            .orEmpty()
+    val customAssetList = (assetsState as? UiState.Success)?.data.orEmpty()
+    val customAssetMap = remember(customAssetList) {
+        customAssetList.associate { it.id to it.spriteBase64 }
+    }
+    val customTileWalkable = remember(customAssetList) {
+        buildMap {
+            for (idx in 0 until com.example.model.TileType.CUSTOM_TILE_COUNT) {
+                val asset = customAssetList.firstOrNull { it.id == com.example.model.SpriteAssetSlots.customTileAssetId(idx) }
+                if (asset != null) {
+                    put(com.example.model.TileType.customTileIdForIndex(idx), asset.walkable ?: false)
+                }
+            }
+        }
+    }
+    val customTileLabels = remember(customAssetList) {
+        buildMap {
+            for (idx in 0 until com.example.model.TileType.CUSTOM_TILE_COUNT) {
+                val asset = customAssetList.firstOrNull { it.id == com.example.model.SpriteAssetSlots.customTileAssetId(idx) }
+                put(
+                    com.example.model.TileType.customTileIdForIndex(idx),
+                    asset?.label?.ifBlank { "Objeto ${idx + 1}" } ?: "Objeto ${idx + 1}"
+                )
+            }
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -178,6 +198,7 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                         creatures = allCreatures,
                         trainers = allTrainers,
                         customAssets = customAssetMap,
+                        customTileWalkable = customTileWalkable,
                         loadSave = loadSave
                     )
                     screen = AppScreen.Player(current.project)
@@ -210,18 +231,25 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                 onDeleteTrainer = { studioVm.deleteTrainer(it) },
                 onDeleteSave = { studioVm.deleteSaveSlot(it) },
                 onOpenAssetPixelEditor = { slot, currentBase64 ->
+                    val isCustomTile = slot.category == com.example.model.SpriteAssetSlots.CATEGORY_CUSTOM_TILE
                     screen = AppScreen.PixelEdit(
                         title = slot.label,
                         initialBase64 = currentBase64,
                         returnTo = AppScreen.Hub(current.project),
                         onSave = { encoded ->
-                            studioVm.saveAsset(slot.id, slot.category, slot.label, encoded)
+                            studioVm.saveAsset(
+                                assetId = slot.id,
+                                category = slot.category,
+                                label = slot.label,
+                                spriteBase64 = encoded,
+                                walkable = if (isCustomTile) slot.defaultWalkable else null
+                            )
                             screen = AppScreen.Hub(current.project)
                         }
                     )
                 },
-                onSaveAsset = { slot, encoded ->
-                    studioVm.saveAsset(slot.id, slot.category, slot.label, encoded)
+                onSaveAsset = { slot, encoded, customLabel, walkable ->
+                    studioVm.saveAsset(slot.id, slot.category, customLabel, encoded, walkable)
                 },
                 onResetAsset = { slot ->
                     studioVm.resetAsset(slot.id, slot.label)
@@ -235,6 +263,7 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                 creatures = allCreatures,
                 trainersOnMap = allTrainers.filter { it.mapId == current.map.id },
                 customAssets = customAssetMap,
+                customTileLabels = customTileLabels,
                 onBack = { screen = AppScreen.Hub(current.project) },
                 onSave = { updated ->
                     studioVm.saveMap(updated) {
@@ -246,14 +275,24 @@ private fun AuthenticatedStudio(uid: String, email: String) {
             is AppScreen.CreatureEdit -> CreatureEditorScreen(
                 initial = current.creature,
                 onBack = { screen = AppScreen.Hub(current.project) },
-                onOpenPixelEditor = { draft, isBack, currentBase64 ->
+                onOpenPixelEditor = { draft, slotKey, currentBase64 ->
+                    val slotTitle = when (slotKey) {
+                        "back" -> "Sprite espalda"
+                        "follow" -> "Seguir — Sprite 1"
+                        "follow_walk" -> "Seguir — Sprite 2"
+                        else -> "Sprite frontal"
+                    }
                     screen = AppScreen.PixelEdit(
-                        title = if (isBack) "Sprite espalda" else "Sprite frontal",
+                        title = slotTitle,
                         initialBase64 = currentBase64,
                         returnTo = AppScreen.CreatureEdit(current.project, draft),
                         onSave = { encoded ->
-                            val updated = if (isBack) draft.copy(backSpriteBase64 = encoded)
-                            else draft.copy(frontSpriteBase64 = encoded)
+                            val updated = when (slotKey) {
+                                "back" -> draft.copy(backSpriteBase64 = encoded)
+                                "follow" -> draft.copy(followSpriteBase64 = encoded)
+                                "follow_walk" -> draft.copy(followWalkSpriteBase64 = encoded)
+                                else -> draft.copy(frontSpriteBase64 = encoded)
+                            }
                             screen = AppScreen.CreatureEdit(current.project, updated)
                         }
                     )

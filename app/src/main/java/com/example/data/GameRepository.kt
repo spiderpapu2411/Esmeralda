@@ -313,6 +313,8 @@ class GameRepository(private val db: FirebaseFirestore) {
             "moves" to creature.moves.ifEmpty { listOf(com.example.model.MoveData()) }.take(4).map { it.toMap() },
             "frontSpriteBase64" to creature.frontSpriteBase64?.take(120000),
             "backSpriteBase64" to creature.backSpriteBase64?.take(120000),
+            "followSpriteBase64" to creature.followSpriteBase64?.take(120000),
+            "followWalkSpriteBase64" to creature.followWalkSpriteBase64?.take(120000),
             "silhouetteId" to creature.silhouetteId.coerceIn(0, 7),
             "accentColorHex" to creature.accentColorHex.ifBlank { "#10B981" },
             "createdAt" to FieldValue.serverTimestamp(),
@@ -343,6 +345,8 @@ class GameRepository(private val db: FirebaseFirestore) {
                     "moves" to creature.moves.ifEmpty { listOf(com.example.model.MoveData()) }.take(4).map { it.toMap() },
                     "frontSpriteBase64" to creature.frontSpriteBase64?.take(120000),
                     "backSpriteBase64" to creature.backSpriteBase64?.take(120000),
+                    "followSpriteBase64" to creature.followSpriteBase64?.take(120000),
+                    "followWalkSpriteBase64" to creature.followWalkSpriteBase64?.take(120000),
                     "silhouetteId" to creature.silhouetteId.coerceIn(0, 7),
                     "accentColorHex" to creature.accentColorHex.ifBlank { "#10B981" },
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -512,7 +516,8 @@ class GameRepository(private val db: FirebaseFirestore) {
         assetId: String,
         category: String,
         label: String,
-        spriteBase64: String
+        spriteBase64: String,
+        walkable: Boolean? = null
     ): Result<Unit> {
         var path = "users/${auth.currentUser?.uid ?: "unauth"}/projects/$projectId/assets/$assetId"
         return try {
@@ -523,26 +528,27 @@ class GameRepository(private val db: FirebaseFirestore) {
             val cleanLabel = label.trim().ifBlank { assetId }.take(40)
             val cleanSprite = spriteBase64.take(120_000)
             if (!snapshot.exists()) {
-                ref.set(
-                    mapOf(
-                        "userId" to uid,
-                        "projectId" to projectId,
-                        "category" to category,
-                        "label" to cleanLabel,
-                        "spriteBase64" to cleanSprite,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val createData = mutableMapOf<String, Any?>(
+                    "userId" to uid,
+                    "projectId" to projectId,
+                    "category" to category,
+                    "label" to cleanLabel,
+                    "spriteBase64" to cleanSprite,
+                    "walkable" to walkable,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                @Suppress("UNCHECKED_CAST")
+                ref.set(createData.filterValues { it != null } as Map<String, Any>).await()
             } else {
-                ref.update(
-                    mapOf(
-                        "category" to category,
-                        "label" to cleanLabel,
-                        "spriteBase64" to cleanSprite,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val updateData = mutableMapOf<String, Any?>(
+                    "category" to category,
+                    "label" to cleanLabel,
+                    "spriteBase64" to cleanSprite,
+                    "walkable" to walkable,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                ref.update(updateData).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

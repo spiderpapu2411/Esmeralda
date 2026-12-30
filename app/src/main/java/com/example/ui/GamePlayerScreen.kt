@@ -69,7 +69,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.findActivity
 import com.example.engine.CreatureSpriteView
 import com.example.engine.drawCharacterSprite
-import com.example.engine.drawPixelTile
+import com.example.engine.drawFollowCreature
+import com.example.engine.drawPixelTileById
 import com.example.model.Facing
 import com.example.model.MapTheme
 import com.example.model.SpriteAssetSlots
@@ -137,6 +138,7 @@ fun GamePlayerScreen(
                 battle = activeBattle,
                 party = session.party,
                 creatures = session.creatures,
+                customAssets = session.customAssets,
                 potions = session.potions,
                 spheres = session.spheres,
                 onSelectMenu = { engineVm.setBattleMenu(it) },
@@ -160,6 +162,16 @@ fun GamePlayerScreen(
                     session.trainers.filter { it.mapId == map.id }
                 }
 
+                val followCreature = session.activePartyMember?.let { session.creatures[it.creatureId] }
+                val followBmpBase = remember(followCreature?.followSpriteBase64, followCreature?.frontSpriteBase64) {
+                    val b64 = followCreature?.followSpriteBase64?.takeIf { it.isNotBlank() }
+                        ?: followCreature?.frontSpriteBase64
+                    SpriteCodec.decodeBase64ToImageBitmap(b64)
+                }
+                val followBmpStep = remember(followCreature?.followWalkSpriteBase64) {
+                    SpriteCodec.decodeBase64ToImageBitmap(followCreature?.followWalkSpriteBase64)
+                }
+
                 BoxWithConstraints(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
@@ -177,16 +189,18 @@ fun GamePlayerScreen(
                                 val left = originX + x * tilePx
                                 val top = originY + y * tilePx
                                 if (left + tilePx < 0 || left > size.width || top + tilePx < 0 || top > size.height) continue
-                                val tileType = map.tileAt(x, y, tiles)
-                                drawPixelTile(
-                                    tile = tileType,
+                                val rawTileId = if (x in 0 until map.width && y in 0 until map.height) {
+                                    tiles[y * map.width + x]
+                                } else 4
+                                drawPixelTileById(
+                                    tileId = rawTileId,
                                     theme = theme,
                                     left = left,
                                     top = top,
                                     tileSize = tilePx,
                                     isPortal = portalSet.contains(x to y),
                                     animTick = animTick,
-                                    customBitmap = customBitmaps[SpriteAssetSlots.tileAssetId(tileType)],
+                                    customBitmaps = customBitmaps,
                                     customGroundColor = customGroundColor
                                 )
                             }
@@ -205,8 +219,29 @@ fun GamePlayerScreen(
                             )
                         }
 
-                        // Draw protagonist sprite with subtle stride bounce & custom sprite override
+                        // Draw following companion creature one tile behind the player
+                        if (session.followEnabled && followCreature != null &&
+                            (session.prevPlayerX != session.playerX || session.prevPlayerY != session.playerY)
+                        ) {
+                            val activeFollowBmp = if (session.stepPhase == 1 && followBmpStep != null) followBmpStep else followBmpBase
+                            val followBob = if ((animTick + session.stepPhase) % 2 == 0) 0f else -tilePx * 0.06f
+                            drawFollowCreature(
+                                left = originX + session.prevPlayerX * tilePx,
+                                top = originY + session.prevPlayerY * tilePx,
+                                tileSize = tilePx,
+                                creature = followCreature,
+                                customBitmap = activeFollowBmp,
+                                bobOffset = followBob
+                            )
+                        }
+
+                        // Draw protagonist sprite with 3-frame walk animation cycle
                         val bob = if (session.stepPhase == 0) 0f else -tilePx * 0.08f
+                        val walkFrameBmp = when (session.stepCount % 3) {
+                            1 -> customBitmaps[SpriteAssetSlots.PLAYER_WALK_1_ID] ?: customBitmaps[SpriteAssetSlots.PLAYER_ASSET_ID]
+                            2 -> customBitmaps[SpriteAssetSlots.PLAYER_WALK_2_ID] ?: customBitmaps[SpriteAssetSlots.PLAYER_ASSET_ID]
+                            else -> customBitmaps[SpriteAssetSlots.PLAYER_ASSET_ID]
+                        }
                         drawCharacterSprite(
                             left = originX + session.playerX * tilePx,
                             top = originY + session.playerY * tilePx,
@@ -215,7 +250,7 @@ fun GamePlayerScreen(
                             styleId = 0,
                             bobOffset = bob,
                             stepPhase = session.stepPhase,
-                            customBitmap = customBitmaps[SpriteAssetSlots.PLAYER_ASSET_ID]
+                            customBitmap = walkFrameBmp
                         )
                     }
                 }
@@ -472,6 +507,12 @@ fun GamePlayerScreen(
                                     Icon(Icons.Rounded.Pets, contentDescription = null)
                                     Spacer(Modifier.width(8.dp))
                                     Text("Ver equipo (${session.party.size})")
+                                }
+                                OutlinedButton(
+                                    onClick = { engineVm.toggleFollowCreature() },
+                                    modifier = Modifier.fillMaxWidth().testTag("toggle_follow_button")
+                                ) {
+                                    Text(if (session.followEnabled) "Criatura te sigue: SÍ" else "Criatura te sigue: NO")
                                 }
                             }
                             Button(

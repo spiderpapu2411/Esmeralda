@@ -23,33 +23,52 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.engine.CreatureSpriteView
+import com.example.engine.drawCharacterSprite
 import com.example.model.Creature
 import com.example.model.ElementType
+import com.example.model.Facing
 import com.example.model.MoveData
 import com.example.model.PartyMember
+import com.example.model.SpriteAssetSlots
+import com.example.model.SpriteCodec
 import com.example.ui.theme.BattleRed
 import com.example.ui.theme.DialogBorderAccent
 import com.example.ui.theme.DialogBorderDark
@@ -72,6 +91,7 @@ fun BattleOverlay(
     battle: BattleState,
     party: List<PartyMember>,
     creatures: Map<String, Creature>,
+    customAssets: Map<String, String> = emptyMap(),
     potions: Int,
     spheres: Int,
     onSelectMenu: (BattleMenuMode) -> Unit,
@@ -98,6 +118,30 @@ fun BattleOverlay(
         animationSpec = infiniteRepeatable(tween(520), RepeatMode.Reverse),
         label = "arrowBlink"
     )
+
+    // Pre-battle trainer throw-sphere 3-frame intro animation
+    val introKey = "${battle.isWild}_${battle.trainer?.id.orEmpty()}"
+    var showThrowIntro by remember(introKey) { mutableStateOf(true) }
+    var throwFrame by remember(introKey) { mutableIntStateOf(0) }
+    val tossProgress = remember(introKey) { Animatable(0f) }
+    val throwFrames = remember(customAssets) {
+        listOf(
+            SpriteCodec.decodeBase64ToImageBitmap(customAssets[SpriteAssetSlots.PLAYER_THROW_1_ID] ?: customAssets[SpriteAssetSlots.PLAYER_ASSET_ID]),
+            SpriteCodec.decodeBase64ToImageBitmap(customAssets[SpriteAssetSlots.PLAYER_THROW_2_ID] ?: customAssets[SpriteAssetSlots.PLAYER_THROW_1_ID] ?: customAssets[SpriteAssetSlots.PLAYER_ASSET_ID]),
+            SpriteCodec.decodeBase64ToImageBitmap(customAssets[SpriteAssetSlots.PLAYER_THROW_3_ID] ?: customAssets[SpriteAssetSlots.PLAYER_THROW_2_ID] ?: customAssets[SpriteAssetSlots.PLAYER_ASSET_ID])
+        )
+    }
+
+    LaunchedEffect(introKey) {
+        throwFrame = 0
+        delay(260)
+        throwFrame = 1
+        delay(240)
+        throwFrame = 2
+        tossProgress.animateTo(1f, animationSpec = tween(520))
+        delay(220)
+        showThrowIntro = false
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // 16-bit emerald meadow battle arena background
@@ -351,6 +395,73 @@ fun BattleOverlay(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // Authentic pre-battle trainer throw-sphere intro overlay (tap to skip)
+        if (showThrowIntro) {
+            val activeThrowBmp = throwFrames.getOrNull(throwFrame)
+            val t = tossProgress.value
+            val flashAlpha = if (t > 0.85f) ((t - 0.85f) / 0.15f).coerceIn(0f, 1f) * 0.72f else 0f
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.18f))
+                    .clickable { showThrowIntro = false }
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                ) {
+                    val trainerSide = minOf(size.height * 0.42f, 150.dp.toPx())
+                    val slideOffset = (1f - t) * 28f
+                    val tx = size.width * 0.12f - slideOffset
+                    val ty = size.height * 0.36f
+
+                    if (activeThrowBmp != null) {
+                        drawImage(
+                            image = activeThrowBmp,
+                            dstOffset = IntOffset(tx.roundToInt(), ty.roundToInt()),
+                            dstSize = IntSize(trainerSide.roundToInt(), trainerSide.roundToInt()),
+                            filterQuality = FilterQuality.None
+                        )
+                    } else {
+                        drawCharacterSprite(
+                            left = tx,
+                            top = ty,
+                            tileSize = trainerSide,
+                            facing = Facing.RIGHT,
+                            styleId = 0,
+                            bobOffset = if (throwFrame == 1) -12f else 0f,
+                            stepPhase = throwFrame % 2
+                        )
+                    }
+
+                    // Parabolic launched capture sphere on Frame 3
+                    if (throwFrame == 2) {
+                        val sx = tx + trainerSide * 0.72f + (size.width * 0.22f) * t
+                        val sy = ty + trainerSide * 0.30f - sin(t * Math.PI).toFloat() * (size.height * 0.28f) + t * 50f
+                        val r = 13.dp.toPx()
+                        drawCircle(Color.White, radius = r, center = Offset(sx, sy))
+                        drawArc(
+                            color = BattleRed,
+                            startAngle = 180f,
+                            sweepAngle = 180f,
+                            useCenter = true,
+                            topLeft = Offset(sx - r, sy - r),
+                            size = androidx.compose.ui.geometry.Size(r * 2, r * 2)
+                        )
+                        drawLine(Color(0xFF1E293B), Offset(sx - r, sy), Offset(sx + r, sy), strokeWidth = 3.dp.toPx())
+                        drawCircle(Color(0xFF1E293B), radius = r, center = Offset(sx, sy), style = Stroke(width = 2.dp.toPx()))
+                        drawCircle(Color.White, radius = r * 0.32f, center = Offset(sx, sy))
+                        drawCircle(Color(0xFF1E293B), radius = r * 0.32f, center = Offset(sx, sy), style = Stroke(width = 1.8.dp.toPx()))
+                    }
+
+                    if (flashAlpha > 0f) {
+                        drawRect(Color.White.copy(alpha = flashAlpha))
                     }
                 }
             }

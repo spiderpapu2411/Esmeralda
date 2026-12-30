@@ -13,7 +13,8 @@ import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
-import kotlin.math.abs
+import java.util.ArrayDeque
+import kotlin.math.sqrt
 
 /**
  * Encodes/decodes compact pixel-art PNG sprites (Base64) so they fit comfortably
@@ -117,7 +118,8 @@ object SpriteCodec {
         context: Context,
         uri: Uri,
         targetSize: Int = MAX_IMPORT_SIZE,
-        removeSolidBg: Boolean = true
+        removeSolidBg: Boolean = true,
+        bgTolerance: Int = 46
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -125,48 +127,201 @@ object SpriteCodec {
             val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
                 ?: return@withContext Result.failure(IllegalArgumentException("Formato de imagen no válido"))
 
-            // Center-crop square
-            val edge = minOf(decoded.width, decoded.height)
-            val offsetX = (decoded.width - edge) / 2
-            val offsetY = (decoded.height - edge) / 2
-            val square = Bitmap.createBitmap(decoded, offsetX, offsetY, edge, edge)
-
-            // Crisp nearest-neighbor downscale to pixel art dimensions
-            val pixelBmp = Bitmap.createScaledBitmap(square, targetSize, targetSize, false)
-                .copy(Bitmap.Config.ARGB_8888, true)
+            // First downscale proportionally to at most 160px so smart flood-fill analysis is super fast & accurate
+            val workBmp = fitWithinMaxSide(decoded, 160).copy(Bitmap.Config.ARGB_8888, true)
 
             if (removeSolidBg) {
-                stripCornerBackground(pixelBmp)
+                removeBackgroundSmart(workBmp, bgTolerance)
             }
 
-            val base64 = encodeBitmapToBase64(pixelBmp)
+            // Trim transparent padding and center cleanly onto targetSize x targetSize canvas
+            val centered = trimAndFitSquare(workBmp, targetSize, padPx = if (removeSolidBg) 1 else 0)
+            val base64 = encodeBitmapToBase64(centered)
             Result.success(base64)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    private fun stripCornerBackground(bmp: Bitmap) {
-        val w = bmp.width
-        val h = bmp.height
-        val corner = bmp.getPixel(0, 0)
-        if (android.graphics.Color.alpha(corner) < 200) return
-        val cr = android.graphics.Color.red(corner)
-        val cg = android.graphics.Color.green(corner)
-        val cb = android.graphics.Color.blue(corner)
-        val tolerance = 32
+    suspend fun removeBackgroundFromBase64(
+        base64: String,
+        targetSize: Int = MAX_IMPORT_SIZE,
+        bgTolerance: Int = 46
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val bytes = Base64.decode(base64, Base64.DEFAULT)
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                ?: return@withContext Result.failure(IllegalArgumentException("Sprite inválido"))
+            val workBmp = decoded.copy(Bitmap.Config.ARGB_8888, true)
+            removeBackgroundSmart(workBmp, bgTolerance)
+            val centered = trimAndFitSquare(workBmp, targetSize, padPx = 1)
+            Result.success(encodeBitmapToBase64(centered))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
+    private fun fitWithinMaxSide(src: Bitmap, maxSide: Int): Bitmap {
+        val w = src.width
+        val h = src.height
+        val longest = maxOf(w, h)
+        if (longest <= maxSide) return src
+        val ratio = maxSide.toFloat() / longest.toFloat()
+        val nw = (w * ratio).toInt().coerceAtLeast(1)
+        val nh = (h * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(src, nw, nh, true)
+    }
+
+    private fun trimAndFitSquare(src: Bitmap, targetSize: Int, padPx: Int): Bitmap {
+        val w = src.width
+        val h = src.height
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        var minX = w
+        var minY = h
+        var maxX = -1
+        var maxY = -1
         for (y in 0 until h) {
+            val rowOff = y * w
             for (x in 0 until w) {
-                val p = bmp.getPixel(x, y)
-                if (abs(android.graphics.Color.red(p) - cr) <= tolerance &&
-                    abs(android.graphics.Color.green(p) - cg) <= tolerance &&
-                    abs(android.graphics.Color.blue(p) - cb) <= tolerance
-                ) {
-                    bmp.setPixel(x, y, android.graphics.Color.TRANSPARENT)
+                if (android.graphics.Color.alpha(pixels[rowOff + x]) > 24) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
                 }
             }
         }
+
+        val cropped = if (maxX >= minX && maxY >= minY) {
+            Bitmap.createBitmap(src, minX, minY, maxX - minX + 1, maxY - minY + 1)
+        } else {
+            src
+        }
+
+        val inner = (targetSize - padPx * 2).coerceAtLeast(1)
+        val cw = cropped.width
+        val ch = cropped.height
+        val scale = minOf(inner.toFloat() / cw.toFloat(), inner.toFloat() / ch.toFloat())
+        val dw = (cw * scale).toInt().coerceAtLeast(1)
+        val dh = (ch * scale).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(cropped, dw, dh, false)
+
+        val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        val dx = ((targetSize - dw) / 2f)
+        val dy = ((targetSize - dh) / 2f)
+        val paint = android.graphics.Paint().apply { isFilterBitmap = false }
+        canvas.drawBitmap(scaled, dx, dy, paint)
+        return out
+    }
+
+    /**
+     * Analyzes all 4 borders to detect up to 2 dominant background colors (handles solid
+     * backgrounds, JPEG gradients, and fake-transparent checkerboard PNGs), then runs a
+     * 4-connected BFS flood-fill from the image edges so matching interior pixels (like white
+     * eyes or leaves) remain intact.
+     */
+    private fun removeBackgroundSmart(bmp: Bitmap, tolerance: Int) {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 2 || h <= 2) return
+        val pixels = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        // Quantize opaque border colors into coarse buckets (step 16) to find dominant background colors
+        val bucketCounts = HashMap<Int, Int>()
+        val bucketSums = HashMap<Int, LongArray>()
+
+        fun sampleBorder(x: Int, y: Int) {
+            val c = pixels[y * w + x]
+            if (android.graphics.Color.alpha(c) < 180) return
+            val r = android.graphics.Color.red(c)
+            val g = android.graphics.Color.green(c)
+            val b = android.graphics.Color.blue(c)
+            val key = ((r / 20) shl 10) or ((g / 20) shl 5) or (b / 20)
+            bucketCounts[key] = (bucketCounts[key] ?: 0) + 1
+            val acc = bucketSums.getOrPut(key) { LongArray(3) }
+            acc[0] += r.toLong()
+            acc[1] += g.toLong()
+            acc[2] += b.toLong()
+        }
+
+        for (x in 0 until w) {
+            sampleBorder(x, 0)
+            sampleBorder(x, h - 1)
+        }
+        for (y in 1 until h - 1) {
+            sampleBorder(0, y)
+            sampleBorder(w - 1, y)
+        }
+
+        if (bucketCounts.isEmpty()) return // Already transparent PNG
+
+        val borderTotal = bucketCounts.values.sum()
+        val bgSeeds = bucketCounts.entries
+            .sortedByDescending { it.value }
+            .take(2)
+            .filter { it.value >= borderTotal * 0.12f || bucketCounts.size == 1 }
+            .map { (k, count) ->
+                val acc = bucketSums[k]!!
+                intArrayOf((acc[0] / count).toInt(), (acc[1] / count).toInt(), (acc[2] / count).toInt())
+            }
+        if (bgSeeds.isEmpty()) return
+
+        fun isBgColor(pixel: Int): Boolean {
+            if (android.graphics.Color.alpha(pixel) < 140) return true
+            val r = android.graphics.Color.red(pixel)
+            val g = android.graphics.Color.green(pixel)
+            val b = android.graphics.Color.blue(pixel)
+            for (seed in bgSeeds) {
+                val dr = r - seed[0]
+                val dg = g - seed[1]
+                val db = b - seed[2]
+                // Perceptual-weighted RGB distance
+                val dist = sqrt(0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db)
+                if (dist <= tolerance) return true
+            }
+            return false
+        }
+
+        val visited = BooleanArray(w * h)
+        val queue = ArrayDeque<Int>()
+
+        fun tryEnqueue(x: Int, y: Int) {
+            if (x !in 0 until w || y !in 0 until h) return
+            val idx = y * w + x
+            if (visited[idx]) return
+            if (isBgColor(pixels[idx])) {
+                visited[idx] = true
+                queue.addLast(idx)
+            }
+        }
+
+        // Seed flood-fill from every matching pixel along all 4 outer edges
+        for (x in 0 until w) {
+            tryEnqueue(x, 0)
+            tryEnqueue(x, h - 1)
+        }
+        for (y in 1 until h - 1) {
+            tryEnqueue(0, y)
+            tryEnqueue(w - 1, y)
+        }
+
+        while (queue.isNotEmpty()) {
+            val idx = queue.removeFirst()
+            pixels[idx] = android.graphics.Color.TRANSPARENT
+            val x = idx % w
+            val y = idx / w
+            tryEnqueue(x - 1, y)
+            tryEnqueue(x + 1, y)
+            tryEnqueue(x, y - 1)
+            tryEnqueue(x, y + 1)
+        }
+
+        // Slight halo cleanup: strip isolated 1px semi-fringe pixels matching bg closely when bordering transparency
+        bmp.setPixels(pixels, 0, w, 0, 0, w, h)
     }
 
     /**

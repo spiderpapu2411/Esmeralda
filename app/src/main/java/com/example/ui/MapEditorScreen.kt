@@ -67,7 +67,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.engine.drawCharacterSprite
-import com.example.engine.drawPixelTile
+import com.example.engine.drawPixelTileById
 import com.example.model.Creature
 import com.example.model.EncounterRule
 import com.example.model.Facing
@@ -90,6 +90,7 @@ fun MapEditorScreen(
     creatures: List<Creature>,
     trainersOnMap: List<Trainer>,
     customAssets: Map<String, String> = emptyMap(),
+    customTileLabels: Map<Int, String> = emptyMap(),
     onBack: () -> Unit,
     onSave: (GameMap) -> Unit
 ) {
@@ -115,7 +116,7 @@ fun MapEditorScreen(
         mutableStateListOf<EncounterRule>().apply { addAll(initialMap.encounters) }
     }
 
-    var selectedTile by remember { mutableStateOf(TileType.GRASS) }
+    var selectedTileId by remember { mutableIntStateOf(TileType.GRASS.id) }
     var tool by remember { mutableStateOf(MapTool.PAINT) }
     var showEncountersDialog by remember { mutableStateOf(false) }
     var showResizeDialog by remember { mutableStateOf(false) }
@@ -135,8 +136,8 @@ fun MapEditorScreen(
         when (tool) {
             MapTool.PAINT -> {
                 val idx = y * width + x
-                if (tiles[idx] != selectedTile.id) {
-                    tiles[idx] = selectedTile.id
+                if (tiles[idx] != selectedTileId) {
+                    tiles[idx] = selectedTileId
                 }
             }
             MapTool.PORTAL -> {
@@ -305,7 +306,7 @@ fun MapEditorScreen(
                             .size(width = canvasW, height = canvasH)
                             .clip(RoundedCornerShape(8.dp))
                             .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                            .pointerInput(tool, selectedTile, width, height) {
+                            .pointerInput(tool, selectedTileId, width, height) {
                                 detectTapGestures { offset ->
                                     if (tool == MapTool.PAINT) pushUndo()
                                     val tx = (offset.x / (size.width / width.toFloat())).toInt()
@@ -313,7 +314,7 @@ fun MapEditorScreen(
                                     applyAt(tx, ty)
                                 }
                             }
-                            .pointerInput(tool, selectedTile, width, height) {
+                            .pointerInput(tool, selectedTileId, width, height) {
                                 detectDragGestures(
                                     onDragStart = {
                                         if (tool == MapTool.PAINT) pushUndo()
@@ -333,15 +334,15 @@ fun MapEditorScreen(
                         val portalSet = portals.map { it.fromX to it.fromY }.toSet()
                         for (y in 0 until height) {
                             for (x in 0 until width) {
-                                val t = TileType.fromId(tiles[y * width + x])
-                                drawPixelTile(
-                                    tile = t,
+                                val rawId = tiles[y * width + x]
+                                drawPixelTileById(
+                                    tileId = rawId,
                                     theme = theme,
                                     left = x * tilePx,
                                     top = y * tilePx,
                                     tileSize = tilePx,
                                     isPortal = portalSet.contains(x to y),
-                                    customBitmap = customBitmaps[SpriteAssetSlots.tileAssetId(t)],
+                                    customBitmaps = customBitmaps,
                                     customGroundColor = customGroundColor
                                 )
                             }
@@ -385,8 +386,15 @@ fun MapEditorScreen(
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TileType.entries.forEach { tile ->
-                        val active = tool == MapTool.PAINT && selectedTile == tile
+                    val paletteItems: List<Pair<Int, String>> = buildList {
+                        TileType.entries.forEach { add(it.id to it.label) }
+                        for (idx in 0 until TileType.CUSTOM_TILE_COUNT) {
+                            val tid = TileType.customTileIdForIndex(idx)
+                            add(tid to (customTileLabels[tid] ?: "Obj ${idx + 1}"))
+                        }
+                    }
+                    paletteItems.forEach { (tileId, tileLabel) ->
+                        val active = tool == MapTool.PAINT && selectedTileId == tileId
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
@@ -398,23 +406,23 @@ fun MapEditorScreen(
                                 )
                                 .clickable {
                                     tool = MapTool.PAINT
-                                    selectedTile = tile
+                                    selectedTileId = tileId
                                 }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
                             Canvas(modifier = Modifier.size(32.dp)) {
-                                drawPixelTile(
-                                    tile = tile,
+                                drawPixelTileById(
+                                    tileId = tileId,
                                     theme = theme,
                                     left = 0f,
                                     top = 0f,
                                     tileSize = size.width,
-                                    customBitmap = customBitmaps[SpriteAssetSlots.tileAssetId(tile)],
+                                    customBitmaps = customBitmaps,
                                     customGroundColor = customGroundColor
                                 )
                             }
                             Spacer(Modifier.height(3.dp))
-                            Text(tile.label, style = MaterialTheme.typography.labelSmall)
+                            Text(tileLabel.take(10), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }

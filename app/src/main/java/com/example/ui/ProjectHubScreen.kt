@@ -112,7 +112,7 @@ fun ProjectHubScreen(
     onDeleteTrainer: (String) -> Unit,
     onDeleteSave: (String) -> Unit,
     onOpenAssetPixelEditor: (SpriteSlotSpec, String?) -> Unit,
-    onSaveAsset: (SpriteSlotSpec, String) -> Unit,
+    onSaveAsset: (SpriteSlotSpec, String, String, Boolean?) -> Unit,
     onResetAsset: (SpriteSlotSpec) -> Unit,
     onNotify: (String) -> Unit
 ) {

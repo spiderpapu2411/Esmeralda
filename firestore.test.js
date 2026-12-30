@@ -297,6 +297,28 @@ test("Owner can list empty subcollections, create, update, and delete all entiti
   // Create, update, reject invalid, and delete editable sprite asset
   await assertSucceeds(alice.doc(`${base}/assets/tile_4`).set(sampleAsset()));
   await assertSucceeds(
+    alice.doc(`${base}/assets/custom_tile_0`).set({
+      ...sampleAsset(),
+      category: "custom_tile",
+      label: "Estatua",
+      walkable: false,
+    })
+  );
+  await assertSucceeds(
+    alice.doc(`${base}/assets/player_throw_1`).set({
+      ...sampleAsset(),
+      category: "anim",
+      label: "Lanzar 1",
+    })
+  );
+  await assertSucceeds(
+    alice.doc(`${base}/creatures/cr_1`).update({
+      followSpriteBase64: "iVBORw0KGgo=",
+      followWalkSpriteBase64: "iVBORw0KGgo=",
+      updatedAt: new Date(Date.now() - 950),
+    })
+  );
+  await assertSucceeds(
     alice.doc(`${base}/assets/tile_4`).update({
       spriteBase64: "iVBORw0KGgoAAAANSUhEUg==",
       updatedAt: new Date(Date.now() - 900),
