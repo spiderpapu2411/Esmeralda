@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
@@ -68,6 +69,8 @@ import com.example.model.GameMap
 import com.example.model.GameProject
 import com.example.model.MapTheme
 import com.example.model.SaveSlot
+import com.example.model.SpriteAsset
+import com.example.model.SpriteSlotSpec
 import com.example.model.Trainer
 import com.example.model.TrainerRole
 import com.example.model.UiState
@@ -80,6 +83,7 @@ fun ProjectHubScreen(
     creaturesState: UiState<List<Creature>>,
     trainersState: UiState<List<Trainer>>,
     savesState: UiState<List<SaveSlot>>,
+    assetsState: UiState<List<SpriteAsset>>,
     onBack: () -> Unit,
     onPlay: (SaveSlot?) -> Unit,
     onEditMap: (GameMap) -> Unit,
@@ -90,7 +94,11 @@ fun ProjectHubScreen(
     onDeleteCreature: (String) -> Unit,
     onSaveTrainer: (Trainer) -> Unit,
     onDeleteTrainer: (String) -> Unit,
-    onDeleteSave: (String) -> Unit
+    onDeleteSave: (String) -> Unit,
+    onOpenAssetPixelEditor: (SpriteSlotSpec, String?) -> Unit,
+    onSaveAsset: (SpriteSlotSpec, String) -> Unit,
+    onResetAsset: (SpriteSlotSpec) -> Unit,
+    onNotify: (String) -> Unit
 ) {
     BackHandler(onBack = onBack)
 
@@ -166,6 +174,13 @@ fun ProjectHubScreen(
                 NavigationBarItem(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
+                    icon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
+                    label = { Text("Sprites") },
+                    modifier = Modifier.testTag("tab_sprites")
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 4,
+                    onClick = { selectedTab = 4 },
                     icon = { Icon(Icons.Rounded.Save, contentDescription = null) },
                     label = { Text("Partidas") },
                     modifier = Modifier.testTag("tab_saves")
@@ -173,7 +188,7 @@ fun ProjectHubScreen(
             }
         },
         floatingActionButton = {
-            if (selectedTab != 3) {
+            if (selectedTab in 0..2) {
                 FloatingActionButton(
                     onClick = {
                         when (selectedTab) {
@@ -210,7 +225,14 @@ fun ProjectHubScreen(
                     onEdit = { editingTrainer = it },
                     onDelete = onDeleteTrainer
                 )
-                3 -> SavesTab(
+                3 -> GraphicsTab(
+                    assetsState = assetsState,
+                    onOpenPixelEditor = onOpenAssetPixelEditor,
+                    onSaveAsset = onSaveAsset,
+                    onResetAsset = onResetAsset,
+                    onNotify = onNotify
+                )
+                4 -> SavesTab(
                     savesState = savesState,
                     maps = maps,
                     onContinue = { onPlay(it) },

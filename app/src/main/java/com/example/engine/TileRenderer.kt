@@ -9,6 +9,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.example.model.Creature
@@ -20,172 +23,535 @@ import com.example.model.parseHexColor
 import kotlin.math.roundToInt
 
 /**
- * Draws crisp pixel-art tiles on a Compose Canvas with GBA-inspired emerald palettes.
+ * Helper to place a crisp pixel block on a 16x16 grid within a tile rect.
  */
-fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPixelTile(
+private fun DrawScope.px(
+    left: Float,
+    top: Float,
+    unit: Float,
+    x: Int,
+    y: Int,
+    w: Int = 1,
+    h: Int = 1,
+    color: Color
+) {
+    drawRect(
+        color = color,
+        topLeft = Offset(left + x * unit, top + y * unit),
+        size = Size(w * unit + 0.6f, h * unit + 0.6f)
+    )
+}
+
+/**
+ * Draws rich, original 16x16 GBA-inspired emerald pixel-art tiles on a Canvas.
+ * If the user uploaded or drew a custom sprite for a tile, it overrides the default
+ * with crisp nearest-neighbor scaling (FilterQuality.None).
+ */
+fun DrawScope.drawPixelTile(
     tile: TileType,
     theme: MapTheme,
     left: Float,
     top: Float,
     tileSize: Float,
-    isPortal: Boolean = false
+    isPortal: Boolean = false,
+    animTick: Int = 0,
+    customBitmap: ImageBitmap? = null
 ) {
-    val px = tileSize / 8f
+    val unit = tileSize / 16f
+
+    // Always draw crisp base grass first so transparent custom sprites sit nicely on ground
     val grassBase = when (theme) {
-        MapTheme.EMERALD -> Color(0xFF4ADE80)
-        MapTheme.FOREST -> Color(0xFF22C55E)
-        MapTheme.CAVE -> Color(0xFF64748B)
-        MapTheme.TOWN -> Color(0xFF55C97B)
+        MapTheme.EMERALD -> Color(0xFF66C256)
+        MapTheme.FOREST -> Color(0xFF3E9C48)
+        MapTheme.CAVE -> Color(0xFF6B7785)
+        MapTheme.TOWN -> Color(0xFF72CA60)
     }
-    val grassAccent = when (theme) {
-        MapTheme.EMERALD -> Color(0xFF22C55E)
-        MapTheme.FOREST -> Color(0xFF15803D)
-        MapTheme.CAVE -> Color(0xFF475569)
-        MapTheme.TOWN -> Color(0xFF34A863)
+    val grassMid = when (theme) {
+        MapTheme.EMERALD -> Color(0xFF53AD46)
+        MapTheme.FOREST -> Color(0xFF2E7D38)
+        MapTheme.CAVE -> Color(0xFF566270)
+        MapTheme.TOWN -> Color(0xFF5CB44E)
+    }
+    val grassLight = when (theme) {
+        MapTheme.EMERALD -> Color(0xFF8BE070)
+        MapTheme.FOREST -> Color(0xFF58BA58)
+        MapTheme.CAVE -> Color(0xFF8896A6)
+        MapTheme.TOWN -> Color(0xFF98E87E)
+    }
+    val grassShadow = when (theme) {
+        MapTheme.EMERALD -> Color(0xFF3C8C34)
+        MapTheme.FOREST -> Color(0xFF1F5D28)
+        MapTheme.CAVE -> Color(0xFF404A56)
+        MapTheme.TOWN -> Color(0xFF46983C)
     }
 
-    // Base ground
-    drawRect(grassBase, Offset(left, top), Size(tileSize + 0.5f, tileSize + 0.5f))
-    // Subtle checkerboard blade detail
-    drawRect(grassAccent.copy(alpha = 0.22f), Offset(left + px, top + px), Size(px * 1.5f, px))
-    drawRect(grassAccent.copy(alpha = 0.18f), Offset(left + px * 5, top + px * 5), Size(px * 1.5f, px))
+    drawRect(grassBase, Offset(left, top), Size(tileSize + 0.7f, tileSize + 0.7f))
+
+    if (customBitmap != null) {
+        drawImage(
+            image = customBitmap,
+            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+            dstSize = IntSize(tileSize.roundToInt().coerceAtLeast(1), tileSize.roundToInt().coerceAtLeast(1)),
+            filterQuality = FilterQuality.None
+        )
+        if (isPortal) drawPortalFrame(left, top, tileSize, unit)
+        return
+    }
+
+    // Subtle organic 16x16 ground tufts
+    px(left, top, unit, 2, 2, 1, 1, grassLight)
+    px(left, top, unit, 3, 3, 1, 1, grassMid)
+    px(left, top, unit, 11, 4, 2, 1, grassMid)
+    px(left, top, unit, 12, 3, 1, 1, grassLight)
+    px(left, top, unit, 5, 11, 1, 1, grassLight)
+    px(left, top, unit, 6, 12, 2, 1, grassMid)
+    px(left, top, unit, 13, 13, 1, 1, grassShadow)
+    px(left, top, unit, 1, 9, 1, 1, grassShadow)
 
     when (tile) {
-        TileType.GRASS -> Unit
+        TileType.GRASS -> {
+            // Extra delicate clover/blade dither for lush emerald meadows
+            px(left, top, unit, 8, 6, 1, 1, grassLight)
+            px(left, top, unit, 8, 7, 1, 1, grassMid)
+            px(left, top, unit, 3, 13, 2, 1, grassMid)
+        }
 
         TileType.TALL_GRASS -> {
-            drawRect(Color(0xFF14532D).copy(alpha = 0.28f), Offset(left, top + px * 5), Size(tileSize, px * 3))
-            val blade = Color(0xFF15803D)
-            val tip = Color(0xFF86EFAC)
-            for (i in 0..3) {
-                val bx = left + px * (0.4f + i * 2f)
-                drawRect(blade, Offset(bx, top + px * 2.4f), Size(px * 1.3f, px * 4.8f))
-                drawRect(tip, Offset(bx + px * 0.2f, top + px * 1.8f), Size(px * 0.9f, px * 1.2f))
+            val baseDark = Color(0xFF14522E)
+            val bladeDark = Color(0xFF1E7438)
+            val bladeMid = Color(0xFF34A848)
+            val bladeTip = Color(0xFF7AE868)
+            val bladeHi = Color(0xFFB4F898)
+            val sway = if (animTick % 2 == 0) 0 else 1
+
+            // Deep grounded shadow pocket
+            px(left, top, unit, 0, 12, 16, 4, baseDark)
+            px(left, top, unit, 1, 11, 14, 1, bladeDark)
+            px(left, top, unit, 0, 7, 16, 5, bladeDark)
+
+            // Layered jagged blades (3 lush rows)
+            val xs = intArrayOf(0, 3, 6, 9, 12, 14)
+            for (i in xs.indices) {
+                val bx = xs[i]
+                val s = if (i % 2 == 0) sway else -sway
+                val topY = if (i % 2 == 0) 2 else 3
+                // Shadow stem
+                px(left, top, unit, bx, topY + 2, 2, 12 - topY, bladeDark)
+                // Main mid blade
+                px(left, top, unit, (bx + s).coerceIn(0, 14), topY + 1, 2, 6, bladeMid)
+                // Bright sunlit tip
+                px(left, top, unit, (bx + s).coerceIn(0, 15), topY, 1, 2, bladeTip)
+                if (i % 2 == 0) {
+                    px(left, top, unit, (bx + s).coerceIn(0, 15), topY, 1, 1, bladeHi)
+                }
             }
+            // Lower front tuft highlights
+            px(left, top, unit, 2, 9, 2, 4, bladeMid)
+            px(left, top, unit, 2, 8, 1, 2, bladeTip)
+            px(left, top, unit, 7, 8, 2, 5, bladeMid)
+            px(left, top, unit, 8, 7, 1, 2, bladeTip)
+            px(left, top, unit, 12, 9, 2, 4, bladeMid)
+            px(left, top, unit, 12, 8, 1, 2, bladeTip)
         }
 
         TileType.PATH -> {
-            val dirt = if (theme == MapTheme.CAVE) Color(0xFF94A3B8) else Color(0xFFE7CE9B)
-            val edge = if (theme == MapTheme.CAVE) Color(0xFF475569) else Color(0xFFC5A66D)
-            drawRect(dirt, Offset(left, top), Size(tileSize + 0.5f, tileSize + 0.5f))
-            drawRect(edge.copy(alpha = 0.45f), Offset(left + px * 1, top + px * 2), Size(px, px))
-            drawRect(edge.copy(alpha = 0.45f), Offset(left + px * 5.5f, top + px * 5), Size(px, px))
-            drawRect(Color.White.copy(alpha = 0.2f), Offset(left + px * 3, top + px * 1.2f), Size(px, px))
+            val dirtMain = if (theme == MapTheme.CAVE) Color(0xFF9AA7B4) else Color(0xFFEBD6A2)
+            val dirtLight = if (theme == MapTheme.CAVE) Color(0xFFB7C3CE) else Color(0xFFF6E7BE)
+            val dirtDark = if (theme == MapTheme.CAVE) Color(0xFF6D7A87) else Color(0xFFCBB076)
+            val pebble = if (theme == MapTheme.CAVE) Color(0xFF535E6B) else Color(0xFFB09158)
+
+            drawRect(dirtMain, Offset(left, top), Size(tileSize + 0.7f, tileSize + 0.7f))
+            // Soft pixel border texture
+            px(left, top, unit, 0, 0, 16, 1, dirtDark.copy(alpha = 0.45f))
+            px(left, top, unit, 0, 15, 16, 1, dirtDark.copy(alpha = 0.5f))
+            // Pebbles & highlights
+            px(left, top, unit, 2, 3, 2, 1, dirtLight)
+            px(left, top, unit, 9, 2, 2, 1, dirtDark)
+            px(left, top, unit, 10, 3, 1, 1, pebble)
+            px(left, top, unit, 4, 8, 3, 2, dirtLight)
+            px(left, top, unit, 5, 10, 2, 1, dirtDark)
+            px(left, top, unit, 12, 10, 2, 1, dirtDark)
+            px(left, top, unit, 13, 9, 1, 1, pebble)
+            px(left, top, unit, 2, 13, 2, 1, dirtDark)
+            px(left, top, unit, 8, 13, 2, 1, dirtLight)
         }
 
         TileType.WATER -> {
-            drawRect(Color(0xFF2563EB), Offset(left, top), Size(tileSize + 0.5f, tileSize + 0.5f))
-            drawRect(Color(0xFF38BDF8), Offset(left + px * 1, top + px * 1.8f), Size(px * 3.5f, px * 0.8f))
-            drawRect(Color(0xFF7DD3FC), Offset(left + px * 4, top + px * 5.2f), Size(px * 2.8f, px * 0.8f))
+            val deep = Color(0xFF1F66AC)
+            val mid = Color(0xFF2D88D6)
+            val bright = Color(0xFF58B8F2)
+            val foam = Color(0xFFC6EEFF)
+            val shift = (animTick % 2) * 3
+
+            drawRect(mid, Offset(left, top), Size(tileSize + 0.7f, tileSize + 0.7f))
+            // Horizontal wave depth bands
+            px(left, top, unit, 0, 0, 16, 2, deep)
+            px(left, top, unit, 0, 7, 16, 2, deep)
+            px(left, top, unit, 0, 14, 16, 2, deep)
+            // Sparkling animated ripples
+            px(left, top, unit, (1 + shift) % 13, 3, 4, 1, bright)
+            px(left, top, unit, (2 + shift) % 14, 3, 2, 1, foam)
+            px(left, top, unit, (8 + shift) % 12, 5, 4, 1, bright)
+            px(left, top, unit, (3 + 16 - shift) % 12, 10, 5, 1, bright)
+            px(left, top, unit, (4 + 16 - shift) % 13, 10, 2, 1, foam)
+            px(left, top, unit, (10 + 16 - shift) % 13, 12, 3, 1, bright)
         }
 
         TileType.TREE -> {
+            val shadow = Color(0xFF0A2E1A).copy(alpha = 0.45f)
+            val trunkDark = Color(0xFF3E2412)
+            val trunkMid = Color(0xFF6B4122)
+            val trunkLight = Color(0xFF905C34)
+            val leafOutline = Color(0xFF0B3D24)
+            val leafDark = Color(0xFF166236)
+            val leafMid = Color(0xFF289646)
+            val leafBright = Color(0xFF4CC458)
+            val leafSpec = Color(0xFF92EA78)
+
+            // Ground shadow
+            px(left, top, unit, 2, 13, 12, 2, shadow)
+            px(left, top, unit, 4, 15, 8, 1, shadow)
+
             // Trunk
-            drawRect(Color(0xFF5C3A21), Offset(left + px * 3, top + px * 5.5f), Size(px * 2, px * 2.5f))
-            // Layered emerald canopy
-            drawRect(Color(0xFF064E3B), Offset(left + px * 0.6f, top + px * 1.4f), Size(px * 6.8f, px * 4.8f))
-            drawRect(Color(0xFF047857), Offset(left + px * 1.1f, top + px * 0.8f), Size(px * 5.8f, px * 4.4f))
-            drawRect(Color(0xFF10B981), Offset(left + px * 1.8f, top + px * 1.1f), Size(px * 4.4f, px * 2.2f))
-            drawRect(Color(0xFF6EE7B7), Offset(left + px * 2.2f, top + px * 1.3f), Size(px * 1.8f, px))
+            px(left, top, unit, 6, 11, 4, 4, trunkDark)
+            px(left, top, unit, 7, 11, 2, 4, trunkMid)
+            px(left, top, unit, 7, 11, 1, 3, trunkLight)
+
+            // Outer silhouette rounded canopy
+            px(left, top, unit, 4, 0, 8, 1, leafOutline)
+            px(left, top, unit, 2, 1, 12, 2, leafOutline)
+            px(left, top, unit, 1, 3, 14, 7, leafOutline)
+            px(left, top, unit, 2, 10, 12, 2, leafOutline)
+
+            // Deep lower foliage shade
+            px(left, top, unit, 2, 8, 12, 3, leafDark)
+            px(left, top, unit, 3, 10, 10, 1, leafDark)
+
+            // Rich emerald mid canopy
+            px(left, top, unit, 2, 3, 12, 6, leafMid)
+            px(left, top, unit, 3, 2, 10, 7, leafMid)
+            px(left, top, unit, 4, 1, 8, 2, leafMid)
+
+            // Sunlit top-left scalloped tiers (classic GBA tree volume)
+            px(left, top, unit, 4, 1, 7, 2, leafBright)
+            px(left, top, unit, 3, 3, 9, 3, leafBright)
+            px(left, top, unit, 2, 5, 5, 2, leafBright)
+            px(left, top, unit, 9, 5, 4, 2, leafBright)
+            // Specular leaf crowns
+            px(left, top, unit, 5, 2, 2, 1, leafSpec)
+            px(left, top, unit, 8, 2, 2, 1, leafSpec)
+            px(left, top, unit, 4, 4, 2, 1, leafSpec)
+            px(left, top, unit, 7, 4, 2, 1, leafSpec)
+            // Under-canopy notch shadows
+            px(left, top, unit, 5, 7, 2, 1, leafDark)
+            px(left, top, unit, 9, 7, 2, 1, leafDark)
         }
 
         TileType.WALL -> {
-            drawRect(Color(0xFFF3E7C9), Offset(left, top), Size(tileSize + 0.5f, tileSize + 0.5f))
-            drawRect(Color(0xFFD6C39B), Offset(left, top + px * 6.6f), Size(tileSize + 0.5f, px * 1.4f))
-            // Pixel window
-            drawRect(Color(0xFF1E293B), Offset(left + px * 2.2f, top + px * 2), Size(px * 3.6f, px * 3))
-            drawRect(Color(0xFF38BDF8), Offset(left + px * 2.6f, top + px * 2.4f), Size(px * 2.8f, px * 2.2f))
+            val plaster = Color(0xFFF5EDD8)
+            val plasterShade = Color(0xFFDECFA8)
+            val timber = Color(0xFF5D3A22)
+            val stone = Color(0xFF9EA59E)
+            val stoneDark = Color(0xFF6B736B)
+            val winFrame = Color(0xFF28343E)
+            val winGlass = Color(0xFF3E94D8)
+            val winLight = Color(0xFF8CD6FA)
+            val winSpec = Color(0xFFE6FAFF)
+
+            drawRect(plaster, Offset(left, top), Size(tileSize + 0.7f, tileSize + 0.7f))
+            // Timber corner posts & siding lines
+            px(left, top, unit, 0, 0, 1, 16, timber)
+            px(left, top, unit, 15, 0, 1, 16, timber)
+            px(left, top, unit, 1, 0, 14, 1, plasterShade)
+            px(left, top, unit, 1, 4, 14, 1, plasterShade)
+            px(left, top, unit, 1, 8, 14, 1, plasterShade)
+            // Stone foundation
+            px(left, top, unit, 0, 12, 16, 4, stone)
+            px(left, top, unit, 0, 15, 16, 1, stoneDark)
+            px(left, top, unit, 5, 12, 1, 4, stoneDark)
+            px(left, top, unit, 11, 12, 1, 4, stoneDark)
+            // Crisp multi-pane window
+            px(left, top, unit, 4, 3, 8, 7, winFrame)
+            px(left, top, unit, 5, 4, 6, 5, winGlass)
+            px(left, top, unit, 5, 4, 3, 2, winLight)
+            px(left, top, unit, 5, 4, 1, 1, winSpec)
+            // Window muntin cross & sill
+            px(left, top, unit, 7, 4, 2, 5, winFrame)
+            px(left, top, unit, 5, 6, 6, 1, winFrame)
+            px(left, top, unit, 3, 10, 10, 1, timber)
         }
 
         TileType.ROOF -> {
-            drawRect(Color(0xFFB91C1C), Offset(left, top), Size(tileSize + 0.5f, tileSize + 0.5f))
-            drawRect(Color(0xFFDC2626), Offset(left, top + px * 1.2f), Size(tileSize + 0.5f, px * 2.2f))
-            drawRect(Color(0xFF7F1D1D), Offset(left, top + px * 6.5f), Size(tileSize + 0.5f, px * 1.5f))
-            drawRect(Color(0xFFFCA5A5).copy(alpha = 0.35f), Offset(left, top + px * 0.6f), Size(tileSize + 0.5f, px * 0.7f))
+            // Emerald-teal scalloped ceramic roof tiles
+            val roofOutline = Color(0xFF06342E)
+            val roofDark = Color(0xFF0B5248)
+            val roofMid = Color(0xFF137D6D)
+            val roofBright = Color(0xFF28B098)
+            val roofHi = Color(0xFF6FE0C6)
+
+            drawRect(roofMid, Offset(left, top), Size(tileSize + 0.7f, tileSize + 0.7f))
+            // Ridge highlight at top
+            px(left, top, unit, 0, 0, 16, 2, roofBright)
+            px(left, top, unit, 0, 0, 16, 1, roofHi)
+            // Shingle rows
+            val rows = intArrayOf(3, 7, 11)
+            for (r in rows) {
+                val offset = if (r == 7) 2 else 0
+                px(left, top, unit, 0, r + 2, 16, 1, roofDark)
+                for (c in 0..4) {
+                    val sx = (c * 4 + offset) % 16
+                    px(left, top, unit, sx, r, 3, 1, roofBright)
+                    px(left, top, unit, (sx + 3) % 16, r, 1, 2, roofOutline)
+                }
+            }
+            // Eave shadow at bottom
+            px(left, top, unit, 0, 14, 16, 2, roofOutline)
         }
 
         TileType.DOOR -> {
-            drawRect(Color(0xFFC5A66D), Offset(left, top), Size(tileSize + 0.5f, tileSize + 0.5f))
-            drawRect(Color(0xFF451A03), Offset(left + px * 1.4f, top + px * 1.2f), Size(px * 5.2f, px * 6.2f))
-            drawRect(Color(0xFFF59E0B), Offset(left + px * 5.1f, top + px * 4f), Size(px * 0.9f, px * 0.9f))
+            val stone = Color(0xFFCBB076)
+            val frame = Color(0xFF3E2212)
+            val woodDark = Color(0xFF6B3A1E)
+            val woodMid = Color(0xFF94562C)
+            val woodLight = Color(0xFFB57242)
+            val knob = Color(0xFFFAD84E)
+            val mat = Color(0xFFB02E2E)
+
+            drawRect(Color(0xFFF5EDD8), Offset(left, top), Size(tileSize + 0.7f, tileSize + 0.7f))
+            // Foundation edges
+            px(left, top, unit, 0, 12, 16, 4, stone)
+            // Door frame
+            px(left, top, unit, 2, 1, 12, 13, frame)
+            // Wooden panel
+            px(left, top, unit, 3, 2, 10, 11, woodMid)
+            px(left, top, unit, 4, 3, 3, 4, woodLight)
+            px(left, top, unit, 9, 3, 3, 4, woodDark)
+            px(left, top, unit, 4, 8, 3, 4, woodDark)
+            px(left, top, unit, 9, 8, 3, 4, woodDark)
+            // Brass knob
+            px(left, top, unit, 10, 7, 2, 2, knob)
+            // Welcome mat
+            px(left, top, unit, 3, 14, 10, 2, mat)
+            px(left, top, unit, 4, 14, 8, 1, Color(0xFFE06058))
         }
 
         TileType.FLOWER -> {
-            drawRect(Color(0xFFF472B6), Offset(left + px * 1.5f, top + px * 2), Size(px * 1.6f, px * 1.6f))
-            drawRect(Color(0xFFFACC15), Offset(left + px * 1.9f, top + px * 2.4f), Size(px * 0.8f, px * 0.8f))
-            drawRect(Color(0xFF38BDF8), Offset(left + px * 5f, top + px * 4.5f), Size(px * 1.6f, px * 1.6f))
-            drawRect(Color(0xFFFFFFFF), Offset(left + px * 5.4f, top + px * 4.9f), Size(px * 0.8f, px * 0.8f))
+            val stem = Color(0xFF287A32)
+            val yellow = Color(0xFFF8D830)
+            val white = Color(0xFFFFFFFF)
+            val pink = Color(0xFFF870A8)
+            val red = Color(0xFFEA3C3C)
+
+            // Flower cluster 1 (top-left, white/gold)
+            px(left, top, unit, 4, 6, 1, 2, stem)
+            px(left, top, unit, 3, 3, 3, 3, white)
+            px(left, top, unit, 4, 4, 1, 1, yellow)
+
+            // Flower cluster 2 (right, vibrant emerald-region coral/pink)
+            px(left, top, unit, 11, 9, 1, 2, stem)
+            px(left, top, unit, 10, 6, 3, 3, pink)
+            px(left, top, unit, 11, 7, 1, 1, red)
+
+            // Flower cluster 3 (bottom-left, tiny buttercup)
+            px(left, top, unit, 6, 13, 1, 2, stem)
+            px(left, top, unit, 5, 11, 2, 2, yellow)
+            px(left, top, unit, 6, 12, 1, 1, white)
         }
     }
 
-    if (isPortal) {
-        drawRoundRect(
-            color = Color(0xFFF59E0B).copy(alpha = 0.85f),
-            topLeft = Offset(left + px * 0.7f, top + px * 0.7f),
-            size = Size(tileSize - px * 1.4f, tileSize - px * 1.4f),
-            cornerRadius = CornerRadius(px, px),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = px * 0.8f)
-        )
-    }
+    if (isPortal) drawPortalFrame(left, top, tileSize, unit)
+}
+
+private fun DrawScope.drawPortalFrame(left: Float, top: Float, tileSize: Float, unit: Float) {
+    drawRoundRect(
+        color = Color(0xFFFACC15).copy(alpha = 0.9f),
+        topLeft = Offset(left + unit, top + unit),
+        size = Size(tileSize - unit * 2f, tileSize - unit * 2f),
+        cornerRadius = CornerRadius(unit * 1.5f, unit * 1.5f),
+        style = Stroke(width = unit * 1.1f)
+    )
 }
 
 /**
- * Draws a crisp retro RPG overworld character (player or NPC/trainer).
+ * Draws a rich 16x16 GBA-inspired retro RPG overworld character (protagonist or NPC/trainer).
+ * Supports custom user-drawn/imported sprites with crisp FilterQuality.None scaling.
  */
-fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCharacterSprite(
+fun DrawScope.drawCharacterSprite(
     left: Float,
     top: Float,
     tileSize: Float,
     facing: Facing,
     styleId: Int,
     bobOffset: Float = 0f,
-    isDefeated: Boolean = false
+    stepPhase: Int = 0,
+    isDefeated: Boolean = false,
+    customBitmap: ImageBitmap? = null
 ) {
-    val px = tileSize / 8f
+    val unit = tileSize / 16f
     val y = top + bobOffset
-    val coatColor = when (styleId % 6) {
-        0 -> Color(0xFF059669) // Emerald player hero
-        1 -> Color(0xFFDC2626) // Rival red jacket
-        2 -> Color(0xFFEC4899) // Healer pink coat
-        3 -> Color(0xFF2563EB) // Blue explorer
-        4 -> Color(0xFFD97706) // Amber guide
-        else -> Color(0xFF7C3AED) // Violet trainer
-    }
-    val hatColor = if (styleId == 0) Color(0xFFF8FAFC) else coatColor.copy(alpha = 0.9f)
 
-    // Shadow
+    // Grounded soft oval shadow
     drawOval(
-        color = Color.Black.copy(alpha = 0.28f),
-        topLeft = Offset(left + px * 1.4f, top + px * 6.5f),
-        size = Size(px * 5.2f, px * 1.4f)
+        color = Color.Black.copy(alpha = 0.30f),
+        topLeft = Offset(left + unit * 2.5f, top + unit * 13f),
+        size = Size(unit * 11f, unit * 2.8f)
     )
-    // Boots
-    drawRect(Color(0xFF1E293B), Offset(left + px * 2.1f, y + px * 5.8f), Size(px * 1.5f, px * 1.5f))
-    drawRect(Color(0xFF1E293B), Offset(left + px * 4.4f, y + px * 5.8f), Size(px * 1.5f, px * 1.5f))
-    // Torso / Jacket
-    drawRect(coatColor, Offset(left + px * 1.6f, y + px * 3.4f), Size(px * 4.8f, px * 2.6f))
-    // Head
-    drawRect(Color(0xFFFDE68A), Offset(left + px * 2f, y + px * 1.6f), Size(px * 4f, px * 2.1f))
-    // Hat / Hair
-    drawRect(hatColor, Offset(left + px * 1.5f, y + px * 0.5f), Size(px * 5f, px * 1.5f))
-    if (styleId == 0) {
-        drawRect(Color(0xFF10B981), Offset(left + px * 1.5f, y + px * 1.4f), Size(px * 5f, px * 0.6f))
+
+    if (customBitmap != null) {
+        val pad = (tileSize * 0.02f).roundToInt()
+        val drawSide = (tileSize.roundToInt() - pad * 2).coerceAtLeast(1)
+        drawImage(
+            image = customBitmap,
+            dstOffset = IntOffset(left.roundToInt() + pad, y.roundToInt()),
+            dstSize = IntSize(drawSide, drawSide),
+            filterQuality = FilterQuality.None
+        )
+        if (!isDefeated && styleId == 1) {
+            drawBattleAlert(left, y, unit)
+        }
+        return
     }
-    // Eyes oriented by facing
+
+    val outline = Color(0xFF1A221E)
+    val skin = Color(0xFFFBD4A8)
+    val skinShade = Color(0xFFE0AC78)
+    val shoeColor = Color(0xFF222A32)
+
+    val (hatColor, stripeColor, hairColor, coatColor, coatShade, pantsColor) = when (styleId % 6) {
+        0 -> CharacterPalette( // Emerald hero
+            hat = Color(0xFFF8FAF8),
+            stripe = Color(0xFF10B981),
+            hair = Color(0xFF20242A),
+            coat = Color(0xFF0E9F6E),
+            coatShade = Color(0xFF046C4E),
+            pants = Color(0xFF1E3A5F)
+        )
+        1 -> CharacterPalette( // Rival crimson
+            hat = Color(0xFFDC2626),
+            stripe = Color(0xFFFACC15),
+            hair = Color(0xFF4A2512),
+            coat = Color(0xFFB91C1C),
+            coatShade = Color(0xFF7F1D1D),
+            pants = Color(0xFF1F2937)
+        )
+        2 -> CharacterPalette( // Healer pink/white
+            hat = Color(0xFFF472B6),
+            stripe = Color(0xFFFFFFFF),
+            hair = Color(0xFFEC4899),
+            coat = Color(0xFFFCE7F3),
+            coatShade = Color(0xFFF9A8D4),
+            pants = Color(0xFFDB2777)
+        )
+        3 -> CharacterPalette( // Blue explorer
+            hat = Color(0xFF2563EB),
+            stripe = Color(0xFF93C5FD),
+            hair = Color(0xFF1F2937),
+            coat = Color(0xFF1D4ED8),
+            coatShade = Color(0xFF1E3A8A),
+            pants = Color(0xFF786848)
+        )
+        4 -> CharacterPalette( // Amber guide
+            hat = Color(0xFFD97706),
+            stripe = Color(0xFFFDE68A),
+            hair = Color(0xFFD1D5DB),
+            coat = Color(0xFFB45309),
+            coatShade = Color(0xFF78350F),
+            pants = Color(0xFF334155)
+        )
+        else -> CharacterPalette( // Violet specialist
+            hat = Color(0xFF6D28D9),
+            stripe = Color(0xFF67E8F9),
+            hair = Color(0xFF4C1D95),
+            coat = Color(0xFF7C3AED),
+            coatShade = Color(0xFF4C1D95),
+            pants = Color(0xFF1E293B)
+        )
+    }
+
+    val leftFootShift = if (stepPhase == 0) 0 else -1
+    val rightFootShift = if (stepPhase == 0) 0 else 1
+
+    // Legs & Boots
+    px(left, y, unit, 4, 11, 8, 2, pantsColor)
+    px(left, y, unit, 4, 13 + leftFootShift.coerceAtLeast(0), 3, 2, shoeColor)
+    px(left, y, unit, 9, 13 + rightFootShift.coerceAtLeast(0), 3, 2, shoeColor)
+    px(left, y, unit, 4, 13 + leftFootShift.coerceAtLeast(0), 1, 1, Color(0xFF64748B))
+    px(left, y, unit, 9, 13 + rightFootShift.coerceAtLeast(0), 1, 1, Color(0xFF64748B))
+
+    // Torso / Jacket outline & fill
+    px(left, y, unit, 3, 8, 10, 4, outline)
+    px(left, y, unit, 4, 8, 8, 3, coatColor)
+    px(left, y, unit, 4, 10, 8, 1, coatShade)
+    // Center trim / shirt
+    px(left, y, unit, 7, 8, 2, 3, Color(0xFFF8FAFC))
+    // Arms
+    px(left, y, unit, 2, 8 + rightFootShift.coerceAtLeast(0), 2, 3, coatShade)
+    px(left, y, unit, 12, 8 + leftFootShift.coerceAtLeast(0), 2, 3, coatShade)
+    px(left, y, unit, 2, 10 + rightFootShift.coerceAtLeast(0), 2, 1, skin)
+    px(left, y, unit, 12, 10 + leftFootShift.coerceAtLeast(0), 2, 1, skin)
+
+    // Backpack visible when facing UP
+    if (facing == Facing.UP) {
+        px(left, y, unit, 4, 7, 8, 4, Color(0xFF784421))
+        px(left, y, unit, 5, 8, 6, 2, Color(0xFFA05A2C))
+        px(left, y, unit, 7, 9, 2, 1, Color(0xFFFACC15))
+    }
+
+    // Head outline & face
+    px(left, y, unit, 3, 2, 10, 6, outline)
+    px(left, y, unit, 4, 3, 8, 5, skin)
+    px(left, y, unit, 4, 7, 8, 1, skinShade)
+
+    // Hat / Headband & Hair
+    px(left, y, unit, 2, 1, 12, 3, outline)
+    px(left, y, unit, 4, 0, 8, 2, outline)
+    px(left, y, unit, 3, 1, 10, 2, hatColor)
+    px(left, y, unit, 4, 1, 8, 1, hatColor)
+    px(left, y, unit, 3, 3, 10, 1, stripeColor)
+
+    // Hair tufts below hat
+    if (facing == Facing.UP) {
+        px(left, y, unit, 3, 3, 10, 4, hairColor)
+    } else {
+        px(left, y, unit, 3, 4, 1, 2, hairColor)
+        px(left, y, unit, 12, 4, 1, 2, hairColor)
+    }
+
+    // Eyes by facing direction
     if (facing != Facing.UP) {
         val eyeShift = when (facing) {
-            Facing.LEFT -> -px * 0.5f
-            Facing.RIGHT -> px * 0.5f
-            else -> 0f
+            Facing.LEFT -> -1
+            Facing.RIGHT -> 1
+            else -> 0
         }
-        drawRect(Color(0xFF111827), Offset(left + px * 2.7f + eyeShift, y + px * 2.3f), Size(px * 0.7f, px * 0.9f))
-        drawRect(Color(0xFF111827), Offset(left + px * 4.6f + eyeShift, y + px * 2.3f), Size(px * 0.7f, px * 0.9f))
+        px(left, y, unit, (5 + eyeShift).coerceIn(4, 10), 4, 1, 2, outline)
+        px(left, y, unit, (10 + eyeShift).coerceIn(5, 11), 4, 1, 2, outline)
+        // Subtle eye highlight
+        px(left, y, unit, (5 + eyeShift).coerceIn(4, 10), 4, 1, 1, Color(0xFF334155))
+        // Rosy blush pixels
+        px(left, y, unit, (4 + eyeShift).coerceIn(4, 11), 6, 1, 1, Color(0xFFF4978E))
+        px(left, y, unit, (11 + eyeShift).coerceIn(4, 11), 6, 1, 1, Color(0xFFF4978E))
     }
-    // Optional indicator for active trainer battle
+
+    // Trainer battle indicator badge
     if (!isDefeated && styleId == 1) {
-        drawRect(Color(0xFFFACC15), Offset(left + px * 3.5f, y - px * 0.8f), Size(px * 1f, px * 1.1f))
+        drawBattleAlert(left, y, unit)
     }
 }
+
+private fun DrawScope.drawBattleAlert(left: Float, y: Float, unit: Float) {
+    px(left, y, unit, 6, -4, 4, 4, Color(0xFF1A221E))
+    px(left, y, unit, 7, -3, 2, 2, Color(0xFFFACC15))
+}
+
+private data class CharacterPalette(
+    val hat: Color,
+    val stripe: Color,
+    val hair: Color,
+    val coat: Color,
+    val coatShade: Color,
+    val pants: Color
+)
 
 /**
  * Renders either the user's custom sprite (gallery import or pixel editor) with
@@ -227,12 +593,22 @@ fun CreatureSpriteView(
             val cell = minOf(size.width / cols, size.height / rows)
             val ox = (size.width - cell * cols) / 2f
             val oy = (size.height - cell * rows) / 2f
+
+            // Grounded pixel pedestal shadow
+            drawOval(
+                color = Color.Black.copy(alpha = 0.22f),
+                topLeft = Offset(ox + cell * 2f, oy + cell * (rows - 1.4f)),
+                size = Size(cell * (cols - 4f), cell * 1.4f)
+            )
+
             for (r in 0 until rows) {
                 val line = silhouette[r]
                 for (c in 0 until line.length) {
                     if (line[c] == '1') {
+                        val isTop = r < 4
+                        val fill = if (isTop) accent.copy(alpha = 0.95f) else accent.copy(alpha = 0.78f)
                         drawRect(
-                            color = accent.copy(alpha = 0.85f),
+                            color = fill,
                             topLeft = Offset(ox + c * cell, oy + r * cell),
                             size = Size(cell + 0.5f, cell + 0.5f)
                         )

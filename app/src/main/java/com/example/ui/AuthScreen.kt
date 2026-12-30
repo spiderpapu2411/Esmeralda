@@ -167,7 +167,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     FeatureRow(Icons.Rounded.GridView, "Mapas conectados, hierba alta, NPCs y entrenadores")
-                    FeatureRow(Icons.Rounded.SportsEsports, "Modo horizontal con cruceta y botones A / B")
+                    FeatureRow(Icons.Rounded.SportsEsports, "Modo horizontal con cruceta y botones A/B")
                     FeatureRow(Icons.Rounded.CloudDone, "Respaldo automático en la nube con tu cuenta de Google")
                 }
             }

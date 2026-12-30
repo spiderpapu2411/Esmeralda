@@ -2,6 +2,11 @@ package com.example.ui
 
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,7 +31,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ArrowDropUp
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ExitToApp
@@ -43,11 +47,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -63,15 +72,12 @@ import com.example.engine.drawCharacterSprite
 import com.example.engine.drawPixelTile
 import com.example.model.Facing
 import com.example.model.MapTheme
-import com.example.ui.theme.BattleRed
-import com.example.ui.theme.DialogBorderAccent
+import com.example.model.SpriteAssetSlots
+import com.example.model.SpriteCodec
 import com.example.ui.theme.DialogBorderDark
-import com.example.ui.theme.DialogCream
-import com.example.ui.theme.DialogInk
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.MonoDataFont
 import com.example.ui.theme.PixelDisplayFont
-import com.example.ui.theme.WaterBlue
 import com.example.viewmodel.GameEngineViewModel
 import kotlinx.coroutines.delay
 
@@ -96,6 +102,20 @@ fun GamePlayerScreen(
 
     val session by engineVm.state.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
+
+    // Decode any custom user-edited tile, player, and NPC sprites once per asset change
+    val customBitmaps = remember(session.customAssets) {
+        session.customAssets.mapValues { (_, b64) -> SpriteCodec.decodeBase64ToImageBitmap(b64) }
+    }
+
+    // Gentle animated water ripples & tall-grass breeze
+    var animTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(560)
+            animTick = (animTick + 1) % 4
+        }
+    }
 
     // Auto-clear brief toast banner
     LaunchedEffect(session.toast) {
@@ -153,13 +173,16 @@ fun GamePlayerScreen(
                                 val left = originX + x * tilePx
                                 val top = originY + y * tilePx
                                 if (left + tilePx < 0 || left > size.width || top + tilePx < 0 || top > size.height) continue
+                                val tileType = map.tileAt(x, y, tiles)
                                 drawPixelTile(
-                                    tile = map.tileAt(x, y, tiles),
+                                    tile = tileType,
                                     theme = theme,
                                     left = left,
                                     top = top,
                                     tileSize = tilePx,
-                                    isPortal = portalSet.contains(x to y)
+                                    isPortal = portalSet.contains(x to y),
+                                    animTick = animTick,
+                                    customBitmap = customBitmaps[SpriteAssetSlots.tileAssetId(tileType)]
                                 )
                             }
                         }
@@ -172,11 +195,12 @@ fun GamePlayerScreen(
                                 tileSize = tilePx,
                                 facing = Facing.fromKey(tr.facing),
                                 styleId = tr.spriteStyle,
-                                isDefeated = session.defeatedTrainerIds.contains(tr.id)
+                                isDefeated = session.defeatedTrainerIds.contains(tr.id),
+                                customBitmap = customBitmaps[SpriteAssetSlots.npcAssetId(tr.spriteStyle)]
                             )
                         }
 
-                        // Draw player sprite with subtle step bounce
+                        // Draw protagonist sprite with subtle stride bounce & custom sprite override
                         val bob = if (session.stepPhase == 0) 0f else -tilePx * 0.08f
                         drawCharacterSprite(
                             left = originX + session.playerX * tilePx,
@@ -184,13 +208,15 @@ fun GamePlayerScreen(
                             tileSize = tilePx,
                             facing = session.facing,
                             styleId = 0,
-                            bobOffset = bob
+                            bobOffset = bob,
+                            stepPhase = session.stepPhase,
+                            customBitmap = customBitmaps[SpriteAssetSlots.PLAYER_ASSET_ID]
                         )
                     }
                 }
             }
 
-            // Semi-transparent Top HUD Bar
+            // Retro Semi-transparent Top HUD Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -200,89 +226,110 @@ fun GamePlayerScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color.Black.copy(alpha = 0.52f)
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF14241E).copy(alpha = 0.78f),
+                    modifier = Modifier.border(1.5.dp, Color(0xFF6BC4AD).copy(alpha = 0.7f), RoundedCornerShape(8.dp))
                 ) {
                     Text(
-                        text = "${session.currentMap?.name ?: "Mapa"}  (${session.playerX},${session.playerY})",
-                        fontFamily = MonoDataFont,
-                        fontSize = 11.sp,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        text = "${session.currentMap?.name ?: "Mapa"}  ${session.playerX},${session.playerY}",
+                        fontFamily = PixelDisplayFont,
+                        fontSize = 8.sp,
+                        color = Color(0xFFFBF8EC),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                     )
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color.Black.copy(alpha = 0.56f),
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF14241E).copy(alpha = 0.80f),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(1.5.dp, Color(0xFF6BC4AD).copy(alpha = 0.75f), RoundedCornerShape(8.dp))
                         .clickable { engineVm.toggleMenu() }
                         .testTag("game_menu_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Menu, contentDescription = "Menú", tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Menu, contentDescription = "Menú", tint = Color(0xFFFBF8EC), modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Menú", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("MENÚ", fontFamily = PixelDisplayFont, fontSize = 8.sp, color = Color(0xFFFBF8EC))
                     }
                 }
             }
 
-            // Semi-transparent Touch Controls Overlay (D-Pad Left + A/B Right)
+            // Authentic Translucent GBA-Style Touch Controls (Beveled D-Pad + Circular A/B)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
-                // D-pad bottom-left
-                Column(
-                    modifier = Modifier.align(Alignment.BottomStart),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                // Beveled D-pad Cross bottom-left
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .size(156.dp),
+                    contentAlignment = Alignment.Center
                 ) {
+                    // Subtle center pivot disc so it reads as one solid handheld D-pad
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF1B2420).copy(alpha = 0.56f))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .align(Alignment.Center)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.35f))
+                                .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                        )
+                    }
+
                     DPadButton(
                         rotationDeg = 0f,
                         contentDescription = "Arriba",
-                        isUpDown = true
+                        isUpDown = true,
+                        modifier = Modifier.align(Alignment.TopCenter)
                     ) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         engineVm.step(Facing.UP)
                     }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(42.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        DPadButton(
-                            rotationDeg = 90f,
-                            contentDescription = "Izquierda",
-                            isUpDown = false
-                        ) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            engineVm.step(Facing.LEFT)
-                        }
-                        DPadButton(
-                            rotationDeg = -90f,
-                            contentDescription = "Derecha",
-                            isUpDown = false
-                        ) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            engineVm.step(Facing.RIGHT)
-                        }
-                    }
                     DPadButton(
                         rotationDeg = 180f,
                         contentDescription = "Abajo",
-                        isUpDown = true
+                        isUpDown = true,
+                        modifier = Modifier.align(Alignment.BottomCenter)
                     ) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         engineVm.step(Facing.DOWN)
                     }
+                    DPadButton(
+                        rotationDeg = 90f,
+                        contentDescription = "Izquierda",
+                        isUpDown = false,
+                        modifier = Modifier.align(Alignment.CenterStart)
+                    ) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        engineVm.step(Facing.LEFT)
+                    }
+                    DPadButton(
+                        rotationDeg = -90f,
+                        contentDescription = "Derecha",
+                        isUpDown = false,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    ) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        engineVm.step(Facing.RIGHT)
+                    }
                 }
 
-                // Action buttons A / B bottom-right
+                // Classic beveled A / B Action Buttons bottom-right
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -292,7 +339,9 @@ fun GamePlayerScreen(
                 ) {
                     ActionRoundButton(
                         label = "B",
-                        color = WaterBlue.copy(alpha = 0.72f),
+                        topColor = Color(0xFF475569).copy(alpha = 0.80f),
+                        bottomColor = Color(0xFF1E293B).copy(alpha = 0.82f),
+                        ringColor = Color(0xFFCBD5E1).copy(alpha = 0.55f),
                         modifier = Modifier.testTag("game_btn_b")
                     ) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -300,7 +349,9 @@ fun GamePlayerScreen(
                     }
                     ActionRoundButton(
                         label = "A",
-                        color = BattleRed.copy(alpha = 0.78f),
+                        topColor = Color(0xFF10B981).copy(alpha = 0.86f),
+                        bottomColor = Color(0xFF047857).copy(alpha = 0.88f),
+                        ringColor = Color(0xFFA7F3D0).copy(alpha = 0.7f),
                         modifier = Modifier
                             .padding(bottom = 26.dp)
                             .testTag("game_btn_a")
@@ -311,37 +362,48 @@ fun GamePlayerScreen(
                 }
             }
 
-            // Active NPC Dialog Box
+            // Active NPC Double-Framed Emerald Pixel Dialog Box
             if (session.activeDialog.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = DialogCream,
+                val infinite = rememberInfiniteTransition(label = "npcArrow")
+                val arrowAlpha by infinite.animateFloat(
+                    initialValue = 1f,
+                    targetValue = 0.25f,
+                    animationSpec = infiniteRepeatable(tween(520), RepeatMode.Reverse),
+                    label = "npcArrowBlink"
+                )
+                Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(horizontal = 160.dp, vertical = 14.dp)
+                        .padding(horizontal = 176.dp, vertical = 14.dp)
                         .fillMaxWidth()
-                        .border(3.dp, DialogBorderDark, RoundedCornerShape(12.dp))
-                        .padding(2.dp)
-                        .border(1.5.dp, DialogBorderAccent, RoundedCornerShape(10.dp))
+                        .shadow(6.dp, RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1F3832))
+                        .border(2.5.dp, DialogBorderDark, RoundedCornerShape(10.dp))
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(Color(0xFF2E5C50))
+                        .border(1.5.dp, Color(0xFF6BC4AD), RoundedCornerShape(7.dp))
                         .clickable { engineVm.pressA() }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = session.activeDialog.first(),
-                            color = DialogInk,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = PixelDisplayFont,
+                            fontSize = 10.sp,
+                            lineHeight = 18.sp,
+                            color = Color(0xFFFBF8EC),
                             modifier = Modifier.weight(1f)
                         )
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowDropDown,
-                            contentDescription = "Continuar",
-                            tint = DialogBorderAccent,
-                            modifier = Modifier.size(28.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "▼",
+                            fontFamily = PixelDisplayFont,
+                            fontSize = 10.sp,
+                            color = Color(0xFFFACC15),
+                            modifier = Modifier.alpha(arrowAlpha)
                         )
                     }
                 }
@@ -352,15 +414,16 @@ fun GamePlayerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.45f))
+                        .background(Color.Black.copy(alpha = 0.48f))
                         .clickable { engineVm.toggleMenu() },
                     contentAlignment = Alignment.Center
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier
                             .width(340.dp)
+                            .border(2.5.dp, Color(0xFF6BC4AD).copy(alpha = 0.7f), RoundedCornerShape(14.dp))
                             .clickable(enabled = false) {}
                     ) {
                         Column(
@@ -370,12 +433,13 @@ fun GamePlayerScreen(
                             Text(
                                 text = "MENÚ DE JUEGO",
                                 fontFamily = PixelDisplayFont,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 "Medallas: ${session.badges} · Pociones: ${session.potions} · Esferas: ${session.spheres}",
-                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoDataFont,
+                                fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (session.partyViewerOpen) {
@@ -436,19 +500,20 @@ fun GamePlayerScreen(
         // Transient Toast Badge
         session.toast?.let { msg ->
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = EmeraldPrimary.copy(alpha = 0.92f),
+                shape = RoundedCornerShape(10.dp),
+                color = EmeraldPrimary.copy(alpha = 0.94f),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(top = 10.dp)
+                    .border(2.dp, Color(0xFF064E3B), RoundedCornerShape(10.dp))
             ) {
                 Text(
                     text = msg,
                     color = Color(0xFF022C22),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    fontFamily = PixelDisplayFont,
+                    fontSize = 8.sp,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                 )
             }
         }
@@ -460,6 +525,7 @@ private fun DPadButton(
     rotationDeg: Float,
     contentDescription: String,
     isUpDown: Boolean,
+    modifier: Modifier = Modifier,
     onStep: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -469,27 +535,39 @@ private fun DPadButton(
     LaunchedEffect(pressed) {
         if (pressed) {
             onStep()
-            delay(260)
+            delay(250)
             while (true) {
                 onStep()
-                delay(165)
+                delay(160)
             }
         }
     }
 
     Box(
-        modifier = Modifier
-            .size(50.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.Black.copy(alpha = if (pressed) 0.65f else 0.38f))
-            .border(1.5.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(12.dp))
+        modifier = modifier
+            .size(52.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = if (pressed) {
+                        listOf(Color(0xFF10B981).copy(alpha = 0.85f), Color(0xFF065F46).copy(alpha = 0.88f))
+                    } else {
+                        listOf(Color(0xFF33413B).copy(alpha = 0.68f), Color(0xFF161E1A).copy(alpha = 0.72f))
+                    }
+                )
+            )
+            .border(
+                width = 1.5.dp,
+                color = if (pressed) Color(0xFFA7F3D0).copy(alpha = 0.8f) else Color.White.copy(alpha = 0.28f),
+                shape = RoundedCornerShape(10.dp)
+            )
             .clickable(interactionSource = interaction, indication = null, onClick = {}),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = if (isUpDown) Icons.Rounded.ArrowDropUp else Icons.Rounded.PlayArrow,
             contentDescription = contentDescription,
-            tint = Color.White.copy(alpha = 0.92f),
+            tint = Color.White.copy(alpha = if (pressed) 1f else 0.86f),
             modifier = Modifier
                 .size(28.dp)
                 .rotate(if (isUpDown) rotationDeg else if (rotationDeg > 0) 180f else 0f)
@@ -500,16 +578,19 @@ private fun DPadButton(
 @Composable
 private fun ActionRoundButton(
     label: String,
-    color: Color,
+    topColor: Color,
+    bottomColor: Color,
+    ringColor: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Box(
         modifier = modifier
-            .size(58.dp)
+            .size(60.dp)
+            .shadow(4.dp, CircleShape)
             .clip(CircleShape)
-            .background(color)
-            .border(2.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+            .background(Brush.verticalGradient(listOf(topColor, bottomColor)))
+            .border(2.dp, ringColor, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

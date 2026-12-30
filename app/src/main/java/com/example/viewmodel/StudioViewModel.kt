@@ -7,6 +7,7 @@ import com.example.model.Creature
 import com.example.model.GameMap
 import com.example.model.GameProject
 import com.example.model.SaveSlot
+import com.example.model.SpriteAsset
 import com.example.model.Trainer
 import com.example.model.UiState
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -76,6 +77,15 @@ class StudioViewModel(private val repository: GameRepository) : ViewModel() {
             else repository.observeSaves(pid)
                 .map<List<SaveSlot>, UiState<List<SaveSlot>>> { UiState.Success(it) }
                 .catch { emit(unwrapError("No se pudieron cargar las partidas.", it)) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    val assetsState: StateFlow<UiState<List<SpriteAsset>>> = _selectedProjectId
+        .flatMapLatest { pid ->
+            if (pid.isNullOrBlank()) flowOf<UiState<List<SpriteAsset>>>(UiState.Success(emptyList()))
+            else repository.observeAssets(pid)
+                .map<List<SpriteAsset>, UiState<List<SpriteAsset>>> { UiState.Success(it) }
+                .catch { emit(unwrapError("No se pudieron cargar los gráficos.", it)) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
@@ -210,6 +220,28 @@ class StudioViewModel(private val repository: GameRepository) : ViewModel() {
             repository.deleteSaveSlot(pid, saveId)
                 .onSuccess { _messages.tryEmit("Partida eliminada.") }
                 .onFailure { _messages.tryEmit("Error al eliminar la partida.") }
+        }
+    }
+
+    fun saveAsset(assetId: String, category: String, label: String, spriteBase64: String) {
+        val pid = _selectedProjectId.value ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.saveAsset(pid, assetId, category, label, spriteBase64)
+            _isBusy.value = false
+            result.onSuccess { _messages.tryEmit("Sprite \"$label\" guardado.") }
+                .onFailure { err -> _messages.tryEmit(err.localizedMessage ?: "No se pudo guardar el sprite.") }
+        }
+    }
+
+    fun resetAsset(assetId: String, label: String) {
+        val pid = _selectedProjectId.value ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.deleteAsset(pid, assetId)
+            _isBusy.value = false
+            result.onSuccess { _messages.tryEmit("\"$label\" restaurado al estilo retro.") }
+                .onFailure { _messages.tryEmit("No se pudo restaurar el sprite.") }
         }
     }
 }

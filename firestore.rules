@@ -39,6 +39,12 @@ service cloud.firestore {
         data.startX is int && data.startX >= 0 && data.startX <= 64 &&
         data.startY is int && data.startY >= 0 && data.startY <= 64 &&
         data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10 &&
+        (!('playerName' in data) || (data.playerName is string && data.playerName.size() <= 40)) &&
+        (!('playerStyleId' in data) || (data.playerStyleId is int && data.playerStyleId >= 0 && data.playerStyleId <= 5)) &&
+        (!('playerSpriteDownBase64' in data) || data.playerSpriteDownBase64 == null || (data.playerSpriteDownBase64 is string && data.playerSpriteDownBase64.size() <= 120000)) &&
+        (!('playerSpriteUpBase64' in data) || data.playerSpriteUpBase64 == null || (data.playerSpriteUpBase64 is string && data.playerSpriteUpBase64.size() <= 120000)) &&
+        (!('playerSpriteSideBase64' in data) || data.playerSpriteSideBase64 == null || (data.playerSpriteSideBase64 is string && data.playerSpriteSideBase64.size() <= 120000)) &&
+        (!('transitionStyle' in data) || (data.transitionStyle is string && data.transitionStyle in ['classic', 'fade', 'wipe', 'sunflash'])) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -116,20 +122,30 @@ service cloud.firestore {
         isValidTimestamp(data.updatedAt);
     }
 
+    function isValidAsset(data, userId, projectId) {
+      return data.userId == userId &&
+        data.projectId == projectId &&
+        data.category is string && data.category in ['tile', 'player', 'npc'] &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 40 &&
+        data.spriteBase64 is string && data.spriteBase64.size() >= 1 && data.spriteBase64.size() <= 120000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
     match /users/{userId}/projects/{projectId} {
       allow list: if isOwner(userId);
       allow get: if isOwner(userId) && isValidId(projectId);
       allow create: if isOwner(userId) &&
         isValidId(projectId) &&
         incoming().keys().hasAll(['userId', 'title', 'description', 'startMapId', 'startX', 'startY', 'schemaVersion', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['userId', 'title', 'description', 'startMapId', 'startX', 'startY', 'schemaVersion', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'description', 'startMapId', 'startX', 'startY', 'schemaVersion', 'playerName', 'playerStyleId', 'playerSpriteDownBase64', 'playerSpriteUpBase64', 'playerSpriteSideBase64', 'transitionStyle', 'createdAt', 'updatedAt']) &&
         isValidProject(incoming(), userId);
       allow update: if isOwner(userId) &&
         isValidId(projectId) &&
         isValidProject(incoming(), userId) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'startMapId', 'startX', 'startY', 'schemaVersion', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'startMapId', 'startX', 'startY', 'schemaVersion', 'playerName', 'playerStyleId', 'playerSpriteDownBase64', 'playerSpriteUpBase64', 'playerSpriteSideBase64', 'transitionStyle', 'updatedAt']);
       allow delete: if isOwner(userId) && isValidId(projectId);
 
       match /maps/{mapId} {
@@ -202,6 +218,24 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().diff(existing()).affectedKeys().hasOnly(['slotName', 'currentMapId', 'playerX', 'playerY', 'facing', 'party', 'defeatedTrainerIds', 'potions', 'spheres', 'badges', 'playSeconds', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(saveId);
+      }
+
+      match /assets/{assetId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(assetId);
+        allow create: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(assetId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'category', 'label', 'spriteBase64', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'category', 'label', 'spriteBase64', 'createdAt', 'updatedAt']) &&
+          isValidAsset(incoming(), userId, projectId);
+        allow update: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(assetId) &&
+          isValidAsset(incoming(), userId, projectId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['category', 'label', 'spriteBase64', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(assetId);
       }
     }
   }

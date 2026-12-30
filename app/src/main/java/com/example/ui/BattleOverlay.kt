@@ -1,6 +1,11 @@
 package com.example.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,7 +31,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -83,6 +91,14 @@ fun BattleOverlay(
         painterResource(R.drawable.img_battle_bg_meadow)
     } else null
 
+    val infinite = rememberInfiniteTransition(label = "battleArrow")
+    val arrowAlpha by infinite.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(tween(520), RepeatMode.Reverse),
+        label = "arrowBlink"
+    )
+
     Box(modifier = Modifier.fillMaxSize()) {
         // 16-bit emerald meadow battle arena background
         AsyncImage(
@@ -101,7 +117,7 @@ fun BattleOverlay(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top Row: Enemy status card (left) + Enemy sprite (right)
+            // Top Row: Enemy status plate (left) + Enemy sprite (right)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -115,12 +131,13 @@ fun BattleOverlay(
                     hp = battle.enemyHp,
                     maxHp = battle.enemyMaxHp,
                     xpRatio = null,
-                    subtitle = if (battle.isWild) "Salvaje" else (battle.trainer?.name ?: "Entrenador"),
-                    modifier = Modifier.width(230.dp)
+                    subtitle = if (battle.isWild) "SALVAJE" else (battle.trainer?.name?.uppercase() ?: "RIVAL"),
+                    isPlayer = false,
+                    modifier = Modifier.width(248.dp)
                 )
                 Box(
                     modifier = Modifier
-                        .size(126.dp)
+                        .size(130.dp)
                         .padding(end = 18.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -132,7 +149,7 @@ fun BattleOverlay(
                 }
             }
 
-            // Middle Row: Player sprite (left) + Player status card (right)
+            // Middle Row: Player sprite (left) + Player status plate (right)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -142,7 +159,7 @@ fun BattleOverlay(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(134.dp)
+                        .size(138.dp)
                         .padding(start = 18.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -161,83 +178,97 @@ fun BattleOverlay(
                         maxHp = playerMember.maxHp,
                         xpRatio = (playerMember.xp.toFloat() / xpNeeded).coerceIn(0f, 1f),
                         subtitle = null,
-                        modifier = Modifier.width(240.dp)
+                        isPlayer = true,
+                        modifier = Modifier.width(258.dp)
                     )
                 }
             }
 
-            // Bottom Row: Classic Retro Cream Dialog Box + 2x2 Action Menu
+            // Bottom Row: Classic Emerald Double-Framed Pixel Dialog Box + 2x2 Retro Command Menu
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(104.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .height(108.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Dialog box
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = DialogCream,
+                // Classic GBA Emerald double-bordered dialog panel
+                Box(
                     modifier = Modifier
-                        .weight(1.15f)
+                        .weight(1.18f)
                         .fillMaxHeight()
-                        .border(3.dp, DialogBorderDark, RoundedCornerShape(12.dp))
-                        .padding(2.dp)
-                        .border(1.5.dp, DialogBorderAccent, RoundedCornerShape(10.dp))
+                        .shadow(4.dp, RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1F3832))
+                        .border(2.5.dp, DialogBorderDark, RoundedCornerShape(10.dp))
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(Color(0xFF2E5C50))
+                        .border(1.5.dp, Color(0xFF6BC4AD), RoundedCornerShape(7.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
-                    Box(
+                    Text(
+                        text = battle.message,
+                        fontFamily = PixelDisplayFont,
+                        fontSize = 10.sp,
+                        lineHeight = 18.sp,
+                        color = Color(0xFFFBF8EC),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
+                            .align(Alignment.CenterStart)
+                            .padding(end = 18.dp)
+                    )
+                    if (!battle.locked) {
                         Text(
-                            text = battle.message,
-                            fontFamily = UiBodyFont,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            color = DialogInk,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
+                            text = "▼",
+                            fontFamily = PixelDisplayFont,
+                            fontSize = 10.sp,
+                            color = Color(0xFFFACC15),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .alpha(arrowAlpha)
                         )
                     }
                 }
 
-                // Right action panel
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = DialogCream,
+                // Right Retro Command Menu
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .border(3.dp, DialogBorderDark, RoundedCornerShape(12.dp))
+                        .shadow(4.dp, RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(DialogBorderDark)
+                        .padding(3.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(DialogCream)
+                        .border(2.dp, DialogBorderAccent, RoundedCornerShape(8.dp))
+                        .padding(5.dp)
                 ) {
                     when (battle.menuMode) {
                         BattleMenuMode.MAIN -> Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Row(
                                 modifier = Modifier.weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                BattleBtn("LUCHAR", BattleRed, Modifier.weight(1f), !battle.locked) {
+                                RetroMenuBtn("LUCHAR", BattleRed, Modifier.weight(1f), !battle.locked) {
                                     onSelectMenu(BattleMenuMode.MOVES)
                                 }
-                                BattleBtn("EQUIPO", EmeraldPrimary, Modifier.weight(1f), !battle.locked) {
+                                RetroMenuBtn("EQUIPO", EmeraldPrimary, Modifier.weight(1f), !battle.locked) {
                                     onSelectMenu(BattleMenuMode.PARTY)
                                 }
                             }
                             Row(
                                 modifier = Modifier.weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                BattleBtn("OBJETO", Color(0xFFD97706), Modifier.weight(1f), !battle.locked) {
+                                RetroMenuBtn("MOCHILA", Color(0xFFD97706), Modifier.weight(1f), !battle.locked) {
                                     onSelectMenu(BattleMenuMode.BAG)
                                 }
-                                BattleBtn("HUIR", WaterBlue, Modifier.weight(1f), !battle.locked) {
+                                RetroMenuBtn("HUIR", WaterBlue, Modifier.weight(1f), !battle.locked) {
                                     onFlee()
                                 }
                             }
@@ -246,76 +277,72 @@ fun BattleOverlay(
                         BattleMenuMode.MOVES -> {
                             val moves = playerCreature?.moves.orEmpty().ifEmpty { listOf(MoveData()) }
                             Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     moves.getOrNull(0)?.let { m ->
-                                        BattleBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked) { onUseMove(m) }
+                                        RetroMenuBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked, isCompact = true) { onUseMove(m) }
                                     }
                                     moves.getOrNull(1)?.let { m ->
-                                        BattleBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked) { onUseMove(m) }
-                                    } ?: BattleBtn("Volver", Color(0xFF64748B), Modifier.weight(1f), true) { onSelectMenu(BattleMenuMode.MAIN) }
+                                        RetroMenuBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked, isCompact = true) { onUseMove(m) }
+                                    } ?: RetroMenuBtn("VOLVER", Color(0xFF64748B), Modifier.weight(1f), true, isCompact = true) { onSelectMenu(BattleMenuMode.MAIN) }
                                 }
-                                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     moves.getOrNull(2)?.let { m ->
-                                        BattleBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked) { onUseMove(m) }
-                                    } ?: BattleBtn("Volver", Color(0xFF64748B), Modifier.weight(1f), true) { onSelectMenu(BattleMenuMode.MAIN) }
+                                        RetroMenuBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked, isCompact = true) { onUseMove(m) }
+                                    } ?: RetroMenuBtn("VOLVER", Color(0xFF64748B), Modifier.weight(1f), true, isCompact = true) { onSelectMenu(BattleMenuMode.MAIN) }
                                     moves.getOrNull(3)?.let { m ->
-                                        BattleBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked) { onUseMove(m) }
-                                    } ?: BattleBtn("Atrás", Color(0xFF475569), Modifier.weight(1f), true) { onSelectMenu(BattleMenuMode.MAIN) }
+                                        RetroMenuBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked, isCompact = true) { onUseMove(m) }
+                                    } ?: RetroMenuBtn("ATRÁS", Color(0xFF475569), Modifier.weight(1f), true, isCompact = true) { onSelectMenu(BattleMenuMode.MAIN) }
                                 }
                             }
                         }
 
                         BattleMenuMode.BAG -> Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                BattleBtn("Poción ($potions)", EmeraldPrimary, Modifier.weight(1f), potions > 0 && !battle.locked) {
+                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                RetroMenuBtn("Poción x$potions", EmeraldPrimary, Modifier.weight(1f), potions > 0 && !battle.locked, isCompact = true) {
                                     onUsePotion()
                                 }
-                                BattleBtn("Esfera ($spheres)", BattleRed, Modifier.weight(1f), spheres > 0 && !battle.locked) {
+                                RetroMenuBtn("Esfera x$spheres", BattleRed, Modifier.weight(1f), spheres > 0 && !battle.locked, isCompact = true) {
                                     onThrowSphere()
                                 }
                             }
-                            BattleBtn("Volver", Color(0xFF475569), Modifier.fillMaxWidth().weight(0.8f), true) {
+                            RetroMenuBtn("VOLVER", Color(0xFF475569), Modifier.fillMaxWidth().weight(0.75f), true, isCompact = true) {
                                 onSelectMenu(BattleMenuMode.MAIN)
                             }
                         }
 
                         BattleMenuMode.PARTY -> Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(6.dp),
+                            modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 party.take(3).forEachIndexed { idx, m ->
-                                    BattleBtn(
-                                        "${m.nickname} ${m.currentHp}",
+                                    RetroMenuBtn(
+                                        "${m.nickname.take(7)} ${m.currentHp}",
                                         if (idx == battle.playerIndex) Color(0xFF0F766E) else Color(0xFF334155),
                                         Modifier.weight(1f),
-                                        m.currentHp > 0 && idx != battle.playerIndex
+                                        m.currentHp > 0 && idx != battle.playerIndex,
+                                        isCompact = true
                                     ) { onSwitchCreature(idx) }
                                 }
                             }
                             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 party.drop(3).take(2).forEachIndexed { offset, m ->
                                     val idx = offset + 3
-                                    BattleBtn(
-                                        "${m.nickname} ${m.currentHp}",
+                                    RetroMenuBtn(
+                                        "${m.nickname.take(7)} ${m.currentHp}",
                                         Color(0xFF334155),
                                         Modifier.weight(1f),
-                                        m.currentHp > 0 && idx != battle.playerIndex
+                                        m.currentHp > 0 && idx != battle.playerIndex,
+                                        isCompact = true
                                     ) { onSwitchCreature(idx) }
                                 }
-                                BattleBtn("Volver", Color(0xFF64748B), Modifier.weight(1f), true) {
+                                RetroMenuBtn("VOLVER", Color(0xFF64748B), Modifier.weight(1f), true, isCompact = true) {
                                     onSelectMenu(BattleMenuMode.MAIN)
                                 }
                             }
@@ -335,6 +362,7 @@ private fun StatusPlate(
     maxHp: Int,
     xpRatio: Float?,
     subtitle: String?,
+    isPlayer: Boolean,
     modifier: Modifier = Modifier
 ) {
     val hpFrac = (hp.toFloat() / maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -344,11 +372,21 @@ private fun StatusPlate(
         animatedHp > 0.22f -> HpYellow
         else -> HpRed
     }
+    val shape = RoundedCornerShape(
+        topStart = if (isPlayer) 14.dp else 6.dp,
+        topEnd = if (isPlayer) 6.dp else 14.dp,
+        bottomStart = 6.dp,
+        bottomEnd = 14.dp
+    )
+
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = DialogCream.copy(alpha = 0.96f),
-        shadowElevation = 4.dp,
-        modifier = modifier.border(2.5.dp, DialogBorderDark, RoundedCornerShape(12.dp))
+        shape = shape,
+        color = DialogCream,
+        shadowElevation = 5.dp,
+        modifier = modifier
+            .border(3.dp, DialogBorderDark, shape)
+            .padding(2.dp)
+            .border(1.dp, Color(0xFFD6CEB4), shape)
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(
@@ -357,9 +395,9 @@ private fun StatusPlate(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = name,
+                    text = name.uppercase(),
                     fontFamily = PixelDisplayFont,
-                    fontSize = 10.sp,
+                    fontSize = 9.sp,
                     color = DialogInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -368,40 +406,60 @@ private fun StatusPlate(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "Nv$level",
-                    fontFamily = MonoDataFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = DialogInk
+                    fontFamily = PixelDisplayFont,
+                    fontSize = 9.sp,
+                    color = Color(0xFF0F766E)
                 )
             }
-            Spacer(Modifier.height(5.dp))
-            Box(
+            Spacer(Modifier.height(6.dp))
+            // Classic GBA dark HP housing pill with "PS" badge
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(Color(0xFF334155))
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFF28342E))
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
             ) {
+                Text(
+                    text = "PS",
+                    fontFamily = PixelDisplayFont,
+                    fontSize = 7.sp,
+                    color = Color(0xFFFACC15)
+                )
+                Spacer(Modifier.width(5.dp))
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(animatedHp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(barColor)
-                )
+                        .weight(1f)
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFF121A16))
+                        .border(1.dp, Color(0xFF4C5C54), RoundedCornerShape(4.dp))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(animatedHp)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(barColor)
+                    )
+                }
             }
             Spacer(Modifier.height(3.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = subtitle ?: "",
-                    fontSize = 10.sp,
-                    color = Color(0xFF475569)
+                    fontFamily = UiBodyFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp,
+                    color = Color(0xFF5A6B62)
                 )
                 Text(
-                    text = "PS $hp/$maxHp",
+                    text = "$hp / $maxHp",
                     fontFamily = MonoDataFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
@@ -410,19 +468,32 @@ private fun StatusPlate(
             }
             if (xpRatio != null) {
                 Spacer(Modifier.height(3.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0xFFCBD5E1))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
+                    Text(
+                        text = "EXP",
+                        fontFamily = MonoDataFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 8.sp,
+                        color = Color(0xFF1E3A5F)
+                    )
+                    Spacer(Modifier.width(4.dp))
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(xpRatio)
-                            .fillMaxHeight()
-                            .background(XpBlue)
-                    )
+                            .weight(1f)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color(0xFF28342E))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(xpRatio)
+                                .fillMaxHeight()
+                                .background(XpBlue)
+                        )
+                    }
                 }
             }
         }
@@ -430,30 +501,52 @@ private fun StatusPlate(
 }
 
 @Composable
-private fun BattleBtn(
+private fun RetroMenuBtn(
     label: String,
-    color: Color,
+    accent: Color,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    isCompact: Boolean = false,
     onClick: () -> Unit
 ) {
-    Box(
+    val bgTop = if (enabled) Color(0xFFFFFFFF) else Color(0xFFE2E8F0)
+    val bgBot = if (enabled) Color(0xFFEDE7D3) else Color(0xFFCBD5E1)
+    Row(
         modifier = modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (enabled) color else Color(0xFF94A3B8))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 6.dp),
-        contentAlignment = Alignment.Center
+            .clip(RoundedCornerShape(6.dp))
+            .background(Brush.verticalGradient(listOf(bgTop, bgBot)))
+            .border(
+                width = 1.5.dp,
+                color = if (enabled) DialogBorderDark.copy(alpha = 0.72f) else Color(0xFF94A3B8),
+                shape = RoundedCornerShape(6.dp)
+            )
+            .clickable(enabled = enabled, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .width(6.dp)
+                .fillMaxHeight()
+                .background(if (enabled) accent else Color(0xFF94A3B8))
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = "▸",
+            color = if (enabled) accent else Color(0xFF94A3B8),
+            fontSize = if (isCompact) 9.sp else 11.sp,
+            fontWeight = FontWeight.Black
+        )
+        Spacer(Modifier.width(3.dp))
         Text(
             text = label,
-            color = Color.White,
-            fontFamily = UiBodyFont,
+            color = if (enabled) DialogInk else Color(0xFF64748B),
+            fontFamily = if (isCompact) UiBodyFont else PixelDisplayFont,
             fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
+            fontSize = if (isCompact) 11.sp else 9.sp,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(end = 6.dp)
         )
     }
 }

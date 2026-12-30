@@ -45,6 +45,7 @@ data class GameSessionState(
     val maps: Map<String, GameMap> = emptyMap(),
     val creatures: Map<String, Creature> = emptyMap(),
     val trainers: List<Trainer> = emptyList(),
+    val customAssets: Map<String, String> = emptyMap(),
     val currentMapId: String = "",
     val playerX: Int = 5,
     val playerY: Int = 5,
@@ -80,6 +81,7 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
         maps: List<GameMap>,
         creatures: List<Creature>,
         trainers: List<Trainer>,
+        customAssets: Map<String, String> = emptyMap(),
         loadSave: SaveSlot?
     ) {
         val mapById = maps.associateBy { it.id }
@@ -121,6 +123,7 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
             maps = mapById,
             creatures = creatureById,
             trainers = trainers,
+            customAssets = customAssets,
             currentMapId = initialMapId,
             playerX = safeX,
             playerY = safeY,

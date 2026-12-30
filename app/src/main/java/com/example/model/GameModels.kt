@@ -288,6 +288,67 @@ data class SaveSlot(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Keep
+@IgnoreExtraProperties
+data class SpriteAsset(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val projectId: String = "",
+    val category: String = SpriteAssetSlots.CATEGORY_TILE,
+    val label: String = "",
+    val spriteBase64: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+data class SpriteSlotSpec(
+    val id: String,
+    val category: String,
+    val label: String,
+    val description: String,
+    val tileType: TileType? = null,
+    val characterStyleId: Int? = null
+)
+
+object SpriteAssetSlots {
+    const val CATEGORY_TILE = "tile"
+    const val CATEGORY_PLAYER = "player"
+    const val CATEGORY_NPC = "npc"
+
+    fun tileAssetId(tileType: TileType): String = "tile_${tileType.id}"
+    const val PLAYER_ASSET_ID = "player"
+    fun npcAssetId(styleId: Int): String = "npc_${styleId.coerceIn(0, 5)}"
+
+    val tileSlots: List<SpriteSlotSpec> = listOf(
+        SpriteSlotSpec(tileAssetId(TileType.GRASS), CATEGORY_TILE, "Césped", "Suelo base del mapa", tileType = TileType.GRASS),
+        SpriteSlotSpec(tileAssetId(TileType.TALL_GRASS), CATEGORY_TILE, "Hierba alta", "Zona de encuentros salvajes", tileType = TileType.TALL_GRASS),
+        SpriteSlotSpec(tileAssetId(TileType.PATH), CATEGORY_TILE, "Camino", "Sendero de tierra y piedras", tileType = TileType.PATH),
+        SpriteSlotSpec(tileAssetId(TileType.WATER), CATEGORY_TILE, "Agua", "Lago o río animado", tileType = TileType.WATER),
+        SpriteSlotSpec(tileAssetId(TileType.TREE), CATEGORY_TILE, "Árbol", "Árbol de copa frondosa", tileType = TileType.TREE),
+        SpriteSlotSpec(tileAssetId(TileType.WALL), CATEGORY_TILE, "Muro", "Pared y ventana de casa", tileType = TileType.WALL),
+        SpriteSlotSpec(tileAssetId(TileType.ROOF), CATEGORY_TILE, "Techo", "Tejado estilo retro", tileType = TileType.ROOF),
+        SpriteSlotSpec(tileAssetId(TileType.DOOR), CATEGORY_TILE, "Puerta", "Entrada / portal", tileType = TileType.DOOR),
+        SpriteSlotSpec(tileAssetId(TileType.FLOWER), CATEGORY_TILE, "Flor", "Flores decorativas", tileType = TileType.FLOWER)
+    )
+
+    val playerSlot: SpriteSlotSpec = SpriteSlotSpec(
+        id = PLAYER_ASSET_ID,
+        category = CATEGORY_PLAYER,
+        label = "Protagonista",
+        description = "Tu personaje principal al caminar",
+        characterStyleId = 0
+    )
+
+    val npcSlots: List<SpriteSlotSpec> = listOf(
+        SpriteSlotSpec(npcAssetId(0), CATEGORY_NPC, "Vecino verde", "Estilo 0 · Guía o héroe", characterStyleId = 0),
+        SpriteSlotSpec(npcAssetId(1), CATEGORY_NPC, "Rival carmesí", "Estilo 1 · Entrenador rival", characterStyleId = 1),
+        SpriteSlotSpec(npcAssetId(2), CATEGORY_NPC, "Curadora", "Estilo 2 · Centro de salud", characterStyleId = 2),
+        SpriteSlotSpec(npcAssetId(3), CATEGORY_NPC, "Explorador", "Estilo 3 · Entrenador azul", characterStyleId = 3),
+        SpriteSlotSpec(npcAssetId(4), CATEGORY_NPC, "Guía ámbar", "Estilo 4 · Sabio o alcalde", characterStyleId = 4),
+        SpriteSlotSpec(npcAssetId(5), CATEGORY_NPC, "Especialista", "Estilo 5 · Rival violeta", characterStyleId = 5)
+    )
+}
+
 fun parseHexColor(hex: String?, fallback: Color = AmberAccent): Color {
     if (hex.isNullOrBlank()) return fallback
     return try {

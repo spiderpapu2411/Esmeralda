@@ -69,6 +69,8 @@ import com.example.model.Facing
 import com.example.model.GameMap
 import com.example.model.MapTheme
 import com.example.model.Portal
+import com.example.model.SpriteAssetSlots
+import com.example.model.SpriteCodec
 import com.example.model.TileType
 import com.example.model.Trainer
 
@@ -81,6 +83,7 @@ fun MapEditorScreen(
     allMaps: List<GameMap>,
     creatures: List<Creature>,
     trainersOnMap: List<Trainer>,
+    customAssets: Map<String, String> = emptyMap(),
     onBack: () -> Unit,
     onSave: (GameMap) -> Unit
 ) {
@@ -106,6 +109,9 @@ fun MapEditorScreen(
     var tool by remember { mutableStateOf(MapTool.PAINT) }
     var showEncountersDialog by remember { mutableStateOf(false) }
     var portalTargetCoord by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val customBitmaps = remember(customAssets) {
+        customAssets.mapValues { (_, b64) -> SpriteCodec.decodeBase64ToImageBitmap(b64) }
+    }
 
     fun pushUndo() {
         if (undoStack.size >= 16) undoStack.removeAt(0)
@@ -288,7 +294,8 @@ fun MapEditorScreen(
                                     left = x * tilePx,
                                     top = y * tilePx,
                                     tileSize = tilePx,
-                                    isPortal = portalSet.contains(x to y)
+                                    isPortal = portalSet.contains(x to y),
+                                    customBitmap = customBitmaps[SpriteAssetSlots.tileAssetId(t)]
                                 )
                             }
                         }
@@ -308,7 +315,8 @@ fun MapEditorScreen(
                                     top = tr.posY * tilePx,
                                     tileSize = tilePx,
                                     facing = Facing.fromKey(tr.facing),
-                                    styleId = tr.spriteStyle
+                                    styleId = tr.spriteStyle,
+                                    customBitmap = customBitmaps[SpriteAssetSlots.npcAssetId(tr.spriteStyle)]
                                 )
                             }
                         }
@@ -347,8 +355,15 @@ fun MapEditorScreen(
                                 }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
-                            Canvas(modifier = Modifier.size(30.dp)) {
-                                drawPixelTile(tile, theme, 0f, 0f, size.width)
+                            Canvas(modifier = Modifier.size(32.dp)) {
+                                drawPixelTile(
+                                    tile = tile,
+                                    theme = theme,
+                                    left = 0f,
+                                    top = 0f,
+                                    tileSize = size.width,
+                                    customBitmap = customBitmaps[SpriteAssetSlots.tileAssetId(tile)]
+                                )
                             }
                             Spacer(Modifier.height(3.dp))
                             Text(tile.label, style = MaterialTheme.typography.labelSmall)

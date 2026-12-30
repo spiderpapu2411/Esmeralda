@@ -122,6 +122,7 @@ private fun AuthenticatedStudio(uid: String, email: String) {
     val creaturesState by studioVm.creaturesState.collectAsStateWithLifecycle()
     val trainersState by studioVm.trainersState.collectAsStateWithLifecycle()
     val savesState by studioVm.savesState.collectAsStateWithLifecycle()
+    val assetsState by studioVm.assetsState.collectAsStateWithLifecycle()
     val isBusy by studioVm.isBusy.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -134,6 +135,11 @@ private fun AuthenticatedStudio(uid: String, email: String) {
     val allMaps = (mapsState as? UiState.Success)?.data.orEmpty()
     val allCreatures = (creaturesState as? UiState.Success)?.data.orEmpty()
     val allTrainers = (trainersState as? UiState.Success)?.data.orEmpty()
+    val customAssetMap = remember(assetsState) {
+        (assetsState as? UiState.Success)?.data
+            ?.associate { it.id to it.spriteBase64 }
+            .orEmpty()
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         when (val current = screen) {
@@ -160,6 +166,7 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                 creaturesState = creaturesState,
                 trainersState = trainersState,
                 savesState = savesState,
+                assetsState = assetsState,
                 onBack = {
                     studioVm.selectProject(null)
                     screen = AppScreen.Projects
@@ -170,6 +177,7 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                         maps = allMaps,
                         creatures = allCreatures,
                         trainers = allTrainers,
+                        customAssets = customAssetMap,
                         loadSave = loadSave
                     )
                     screen = AppScreen.Player(current.project)
@@ -198,7 +206,25 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                 onDeleteCreature = { studioVm.deleteCreature(it) },
                 onSaveTrainer = { studioVm.saveTrainer(it) },
                 onDeleteTrainer = { studioVm.deleteTrainer(it) },
-                onDeleteSave = { studioVm.deleteSaveSlot(it) }
+                onDeleteSave = { studioVm.deleteSaveSlot(it) },
+                onOpenAssetPixelEditor = { slot, currentBase64 ->
+                    screen = AppScreen.PixelEdit(
+                        title = "${slot.label} (24×24)",
+                        initialBase64 = currentBase64,
+                        returnTo = AppScreen.Hub(current.project),
+                        onSave = { encoded ->
+                            studioVm.saveAsset(slot.id, slot.category, slot.label, encoded)
+                            screen = AppScreen.Hub(current.project)
+                        }
+                    )
+                },
+                onSaveAsset = { slot, encoded ->
+                    studioVm.saveAsset(slot.id, slot.category, slot.label, encoded)
+                },
+                onResetAsset = { slot ->
+                    studioVm.resetAsset(slot.id, slot.label)
+                },
+                onNotify = { studioVm.notify(it) }
             )
 
             is AppScreen.MapEdit -> MapEditorScreen(
@@ -206,6 +232,7 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                 allMaps = allMaps,
                 creatures = allCreatures,
                 trainersOnMap = allTrainers.filter { it.mapId == current.map.id },
+                customAssets = customAssetMap,
                 onBack = { screen = AppScreen.Hub(current.project) },
                 onSave = { updated ->
                     studioVm.saveMap(updated) {

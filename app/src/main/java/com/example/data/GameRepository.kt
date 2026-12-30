@@ -7,6 +7,7 @@ import com.example.model.GameMap
 import com.example.model.GameProject
 import com.example.model.SampleRegionFactory
 import com.example.model.SaveSlot
+import com.example.model.SpriteAsset
 import com.example.model.Trainer
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -109,6 +110,19 @@ class GameRepository(private val db: FirebaseFirestore) {
                 .map { snap ->
                     snap.toObjects(SaveSlot::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                }
+                .catch { error -> handleStreamError(uid, error, path) }
+        )
+    }
+
+    fun observeAssets(projectId: String): Flow<List<SpriteAsset>> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/projects/$projectId/assets"
+        emitAll(
+            projectRef(uid, projectId).collection("assets").snapshots()
+                .map { snap ->
+                    snap.toObjects(SpriteAsset::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.id }
                 }
                 .catch { error -> handleStreamError(uid, error, path) }
         )
@@ -473,6 +487,70 @@ class GameRepository(private val db: FirebaseFirestore) {
         return try {
             val uid = requireUserId()
             val ref = projectRef(uid, projectId).collection("saves").document(saveId)
+            path = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // -------------------- CUSTOM SPRITE ASSETS --------------------
+
+    suspend fun saveAsset(
+        projectId: String,
+        assetId: String,
+        category: String,
+        label: String,
+        spriteBase64: String
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauth"}/projects/$projectId/assets/$assetId"
+        return try {
+            val uid = requireUserId()
+            val ref = projectRef(uid, projectId).collection("assets").document(assetId)
+            path = ref.path
+            val snapshot = ref.get().await()
+            val cleanLabel = label.trim().ifBlank { assetId }.take(40)
+            val cleanSprite = spriteBase64.take(120_000)
+            if (!snapshot.exists()) {
+                ref.set(
+                    mapOf(
+                        "userId" to uid,
+                        "projectId" to projectId,
+                        "category" to category,
+                        "label" to cleanLabel,
+                        "spriteBase64" to cleanSprite,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "category" to category,
+                        "label" to cleanLabel,
+                        "spriteBase64" to cleanSprite,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAsset(projectId: String, assetId: String): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauth"}/projects/$projectId/assets/$assetId"
+        return try {
+            val uid = requireUserId()
+            val ref = projectRef(uid, projectId).collection("assets").document(assetId)
             path = ref.path
             ref.delete().await()
             Result.success(Unit)

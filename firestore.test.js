@@ -135,6 +135,18 @@ function sampleSave(uid = ALICE_UID, projectId = "proj_1", ts = new Date(Date.no
   };
 }
 
+function sampleAsset(uid = ALICE_UID, projectId = "proj_1", ts = new Date(Date.now() - 5000)) {
+  return {
+    userId: uid,
+    projectId,
+    category: "tile",
+    label: "Árbol",
+    spriteBase64: "iVBORw0KGgo=",
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
 test("Unauthenticated user cannot read or write projects", async () => {
   const unauth = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauth.collection(`users/${ALICE_UID}/projects`).get());
@@ -151,6 +163,7 @@ test("Cross-user access is strictly denied across all subcollections", async () 
     await db.doc(`users/${BOB_UID}/projects/proj_1/creatures/cr_1`).set(sampleCreature(BOB_UID));
     await db.doc(`users/${BOB_UID}/projects/proj_1/trainers/tr_1`).set(sampleTrainer(BOB_UID));
     await db.doc(`users/${BOB_UID}/projects/proj_1/saves/save_1`).set(sampleSave(BOB_UID));
+    await db.doc(`users/${BOB_UID}/projects/proj_1/assets/tile_4`).set(sampleAsset(BOB_UID));
   });
 
   const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
@@ -160,6 +173,7 @@ test("Cross-user access is strictly denied across all subcollections", async () 
   await assertFails(alice.doc(`users/${BOB_UID}/projects/proj_1/creatures/cr_1`).get());
   await assertFails(alice.doc(`users/${BOB_UID}/projects/proj_1/trainers/tr_1`).get());
   await assertFails(alice.doc(`users/${BOB_UID}/projects/proj_1/saves/save_1`).get());
+  await assertFails(alice.doc(`users/${BOB_UID}/projects/proj_1/assets/tile_4`).get());
   await assertFails(alice.doc(`users/${BOB_UID}/projects/proj_1`).delete());
 });
 
@@ -173,11 +187,35 @@ test("Owner can list empty subcollections, create, update, and delete all entiti
   await assertSucceeds(alice.collection(`${base}/creatures`).get());
   await assertSucceeds(alice.collection(`${base}/trainers`).get());
   await assertSucceeds(alice.collection(`${base}/saves`).get());
+  await assertSucceeds(alice.collection(`${base}/assets`).get());
 
   // Create & partial update project
   await assertSucceeds(alice.doc(base).set(sampleProject()));
   await assertSucceeds(
     alice.doc(base).update({ title: "Región Esmeralda v2", updatedAt: new Date(Date.now() - 1000) })
+  );
+  await assertSucceeds(
+    alice.doc(base).update({
+      playerName: "Valeria",
+      playerStyleId: 2,
+      playerSpriteDownBase64: "iVBORw0KGgo=",
+      playerSpriteUpBase64: null,
+      playerSpriteSideBase64: null,
+      transitionStyle: "sunflash",
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+  await assertFails(
+    alice.doc(base).update({
+      transitionStyle: "invalid_fx",
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+  await assertFails(
+    alice.doc(base).update({
+      playerStyleId: 9,
+      updatedAt: new Date(Date.now() - 800),
+    })
   );
 
   // Reject ghost field / @DocumentId field / immutable createdAt mutation / future timestamp
@@ -239,4 +277,17 @@ test("Owner can list empty subcollections, create, update, and delete all entiti
       updatedAt: new Date(Date.now() - 1000),
     })
   );
+
+  // Create, update, reject invalid, and delete editable sprite asset
+  await assertSucceeds(alice.doc(`${base}/assets/tile_4`).set(sampleAsset()));
+  await assertSucceeds(
+    alice.doc(`${base}/assets/tile_4`).update({
+      spriteBase64: "iVBORw0KGgoAAAANSUhEUg==",
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+  await assertFails(
+    alice.doc(`${base}/assets/bad_cat`).set({ ...sampleAsset(), category: "sound" })
+  );
+  await assertSucceeds(alice.doc(`${base}/assets/tile_4`).delete());
 });

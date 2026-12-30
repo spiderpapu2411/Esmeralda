@@ -103,6 +103,21 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
       },
       "required": ["userId", "projectId", "slotName", "currentMapId", "playerX", "playerY", "facing", "party", "defeatedTrainerIds", "potions", "spheres", "badges", "playSeconds", "createdAt", "updatedAt"]
+    },
+    "SpriteAsset": {
+      "title": "SpriteAsset",
+      "description": "Sprite pixel art editable para tiles del mapa, protagonista o estilos de NPC/entrenador.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "category": { "type": "string", "enum": ["tile", "player", "npc"] },
+        "label": { "type": "string" },
+        "spriteBase64": { "type": "string", "description": "Sprite PNG compacto en Base64 (máx. 120 KB)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "projectId", "category", "label", "spriteBase64", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -125,6 +140,10 @@
     "/users/{userId}/projects/{projectId}/saves/{saveId}": {
       "schema": { "$ref": "#/entities/SaveSlot" },
       "description": "Partidas guardadas en la nube de un proyecto."
+    },
+    "/users/{userId}/projects/{projectId}/assets/{assetId}": {
+      "schema": { "$ref": "#/entities/SpriteAsset" },
+      "description": "Sprites personalizados de terreno, protagonista y NPCs del proyecto."
     }
   }
 }
