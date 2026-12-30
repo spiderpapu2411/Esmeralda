@@ -74,6 +74,7 @@ import com.example.model.Facing
 import com.example.model.MapTheme
 import com.example.model.SpriteAssetSlots
 import com.example.model.SpriteCodec
+import com.example.model.parseHexColor
 import com.example.ui.theme.DialogBorderDark
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.MonoDataFont
@@ -139,7 +140,7 @@ fun GamePlayerScreen(
                 potions = session.potions,
                 spheres = session.spheres,
                 onSelectMenu = { engineVm.setBattleMenu(it) },
-                onUseMove = { engineVm.useMove(it) },
+                onUseMove = { move, idx -> engineVm.useMove(move, idx) },
                 onUsePotion = { engineVm.usePotion() },
                 onThrowSphere = { engineVm.throwSphere() },
                 onSwitchCreature = { engineVm.switchCreature(it) },
@@ -151,6 +152,9 @@ fun GamePlayerScreen(
             if (map != null) {
                 val tiles = remember(map.id, map.tilesCsv) { map.tileArray() }
                 val theme = remember(map.theme) { MapTheme.fromKey(map.theme) }
+                val customGroundColor = remember(theme, map.customGroundHex) {
+                    if (theme == MapTheme.CUSTOM) parseHexColor(map.customGroundHex, Color(0xFF6D28D9)) else null
+                }
                 val portalSet = remember(map.portals) { map.portals.map { it.fromX to it.fromY }.toSet() }
                 val mapTrainers = remember(session.trainers, map.id) {
                     session.trainers.filter { it.mapId == map.id }
@@ -182,7 +186,8 @@ fun GamePlayerScreen(
                                     tileSize = tilePx,
                                     isPortal = portalSet.contains(x to y),
                                     animTick = animTick,
-                                    customBitmap = customBitmaps[SpriteAssetSlots.tileAssetId(tileType)]
+                                    customBitmap = customBitmaps[SpriteAssetSlots.tileAssetId(tileType)],
+                                    customGroundColor = customGroundColor
                                 )
                             }
                         }

@@ -228,19 +228,25 @@ class GameRepository(private val db: FirebaseFirestore) {
 
     // -------------------- MAPS --------------------
 
-    private fun mapCreateMap(uid: String, projectId: String, map: GameMap): Map<String, Any> = mapOf(
-        "userId" to uid,
-        "projectId" to projectId,
-        "name" to map.name.trim().ifBlank { "Mapa" }.take(50),
-        "width" to map.width.coerceIn(8, 40),
-        "height" to map.height.coerceIn(8, 40),
-        "theme" to map.theme,
-        "tilesCsv" to map.tilesCsv.ifBlank { "0" }.take(10000),
-        "portals" to map.portals.take(30).map { it.toMap() },
-        "encounters" to map.encounters.take(20).map { it.toMap() },
-        "createdAt" to FieldValue.serverTimestamp(),
-        "updatedAt" to FieldValue.serverTimestamp()
-    )
+    private fun mapCreateMap(uid: String, projectId: String, map: GameMap): Map<String, Any> {
+        val raw = mutableMapOf<String, Any?>(
+            "userId" to uid,
+            "projectId" to projectId,
+            "name" to map.name.trim().ifBlank { "Mapa" }.take(50),
+            "width" to map.width.coerceIn(GameMap.MIN_SIZE, GameMap.MAX_SIZE),
+            "height" to map.height.coerceIn(GameMap.MIN_SIZE, GameMap.MAX_SIZE),
+            "theme" to map.theme,
+            "customThemeName" to map.customThemeName?.trim()?.take(40),
+            "customGroundHex" to map.customGroundHex?.takeIf { it.matches(Regex("^#[0-9A-Fa-f]{6}$")) },
+            "tilesCsv" to map.tilesCsv.ifBlank { "0" }.take(20000),
+            "portals" to map.portals.take(30).map { it.toMap() },
+            "encounters" to map.encounters.take(20).map { it.toMap() },
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        @Suppress("UNCHECKED_CAST")
+        return raw.filterValues { it != null } as Map<String, Any>
+    }
 
     suspend fun saveMap(projectId: String, map: GameMap): Result<String> {
         val isNew = map.id.isBlank()
@@ -253,18 +259,19 @@ class GameRepository(private val db: FirebaseFirestore) {
             if (isNew) {
                 ref.set(mapCreateMap(uid, projectId, map)).await()
             } else {
-                ref.update(
-                    mapOf(
-                        "name" to map.name.trim().ifBlank { "Mapa" }.take(50),
-                        "width" to map.width.coerceIn(8, 40),
-                        "height" to map.height.coerceIn(8, 40),
-                        "theme" to map.theme,
-                        "tilesCsv" to map.tilesCsv.ifBlank { "0" }.take(10000),
-                        "portals" to map.portals.take(30).map { it.toMap() },
-                        "encounters" to map.encounters.take(20).map { it.toMap() },
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val updates = mutableMapOf<String, Any?>(
+                    "name" to map.name.trim().ifBlank { "Mapa" }.take(50),
+                    "width" to map.width.coerceIn(GameMap.MIN_SIZE, GameMap.MAX_SIZE),
+                    "height" to map.height.coerceIn(GameMap.MIN_SIZE, GameMap.MAX_SIZE),
+                    "theme" to map.theme,
+                    "customThemeName" to map.customThemeName?.trim()?.take(40),
+                    "customGroundHex" to map.customGroundHex?.takeIf { it.matches(Regex("^#[0-9A-Fa-f]{6}$")) },
+                    "tilesCsv" to map.tilesCsv.ifBlank { "0" }.take(20000),
+                    "portals" to map.portals.take(30).map { it.toMap() },
+                    "encounters" to map.encounters.take(20).map { it.toMap() },
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                ref.update(updates).await()
             }
             Result.success(mapId)
         } catch (e: CancellationException) {
@@ -375,8 +382,8 @@ class GameRepository(private val db: FirebaseFirestore) {
         "name" to trainer.name.trim().ifBlank { "NPC" }.take(40),
         "role" to trainer.role,
         "mapId" to trainer.mapId,
-        "posX" to trainer.posX.coerceIn(0, 40),
-        "posY" to trainer.posY.coerceIn(0, 40),
+        "posX" to trainer.posX.coerceIn(0, 64),
+        "posY" to trainer.posY.coerceIn(0, 64),
         "facing" to trainer.facing,
         "spriteStyle" to trainer.spriteStyle.coerceIn(0, 5),
         "dialogIntro" to trainer.dialogIntro.take(300),
@@ -402,8 +409,8 @@ class GameRepository(private val db: FirebaseFirestore) {
                         "name" to trainer.name.trim().ifBlank { "NPC" }.take(40),
                         "role" to trainer.role,
                         "mapId" to trainer.mapId,
-                        "posX" to trainer.posX.coerceIn(0, 40),
-                        "posY" to trainer.posY.coerceIn(0, 40),
+                        "posX" to trainer.posX.coerceIn(0, 64),
+                        "posY" to trainer.posY.coerceIn(0, 64),
                         "facing" to trainer.facing,
                         "spriteStyle" to trainer.spriteStyle.coerceIn(0, 5),
                         "dialogIntro" to trainer.dialogIntro.take(300),
@@ -451,8 +458,8 @@ class GameRepository(private val db: FirebaseFirestore) {
             val fields = mapOf(
                 "slotName" to slot.slotName.trim().ifBlank { "Partida" }.take(50),
                 "currentMapId" to slot.currentMapId,
-                "playerX" to slot.playerX.coerceIn(0, 40),
-                "playerY" to slot.playerY.coerceIn(0, 40),
+                "playerX" to slot.playerX.coerceIn(0, 64),
+                "playerY" to slot.playerY.coerceIn(0, 64),
                 "facing" to slot.facing,
                 "party" to slot.party.take(6).map { it.toMap() },
                 "defeatedTrainerIds" to slot.defeatedTrainerIds.take(100),

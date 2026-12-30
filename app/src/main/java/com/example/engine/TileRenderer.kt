@@ -47,6 +47,13 @@ private fun DrawScope.px(
  * If the user uploaded or drew a custom sprite for a tile, it overrides the default
  * with crisp nearest-neighbor scaling (FilterQuality.None).
  */
+private fun shiftColor(base: Color, factor: Float): Color = Color(
+    red = (base.red * factor).coerceIn(0f, 1f),
+    green = (base.green * factor).coerceIn(0f, 1f),
+    blue = (base.blue * factor).coerceIn(0f, 1f),
+    alpha = base.alpha
+)
+
 fun DrawScope.drawPixelTile(
     tile: TileType,
     theme: MapTheme,
@@ -55,35 +62,29 @@ fun DrawScope.drawPixelTile(
     tileSize: Float,
     isPortal: Boolean = false,
     animTick: Int = 0,
-    customBitmap: ImageBitmap? = null
+    customBitmap: ImageBitmap? = null,
+    customGroundColor: Color? = null
 ) {
     val unit = tileSize / 16f
 
-    // Always draw crisp base grass first so transparent custom sprites sit nicely on ground
+    // Always draw crisp base ground first so transparent custom sprites sit nicely on ground
     val grassBase = when (theme) {
         MapTheme.EMERALD -> Color(0xFF66C256)
         MapTheme.FOREST -> Color(0xFF3E9C48)
         MapTheme.CAVE -> Color(0xFF6B7785)
         MapTheme.TOWN -> Color(0xFF72CA60)
+        MapTheme.SNOW -> Color(0xFFDCEEFB)
+        MapTheme.DESERT -> Color(0xFFE2B96E)
+        MapTheme.VOLCANO -> Color(0xFF7A4236)
+        MapTheme.BEACH -> Color(0xFFF2DCA0)
+        MapTheme.SWAMP -> Color(0xFF4F6B4E)
+        MapTheme.RUINS -> Color(0xFF8A8174)
+        MapTheme.NIGHT -> Color(0xFF2C4246)
+        MapTheme.CUSTOM -> customGroundColor ?: Color(0xFF34D399)
     }
-    val grassMid = when (theme) {
-        MapTheme.EMERALD -> Color(0xFF53AD46)
-        MapTheme.FOREST -> Color(0xFF2E7D38)
-        MapTheme.CAVE -> Color(0xFF566270)
-        MapTheme.TOWN -> Color(0xFF5CB44E)
-    }
-    val grassLight = when (theme) {
-        MapTheme.EMERALD -> Color(0xFF8BE070)
-        MapTheme.FOREST -> Color(0xFF58BA58)
-        MapTheme.CAVE -> Color(0xFF8896A6)
-        MapTheme.TOWN -> Color(0xFF98E87E)
-    }
-    val grassShadow = when (theme) {
-        MapTheme.EMERALD -> Color(0xFF3C8C34)
-        MapTheme.FOREST -> Color(0xFF1F5D28)
-        MapTheme.CAVE -> Color(0xFF404A56)
-        MapTheme.TOWN -> Color(0xFF46983C)
-    }
+    val grassMid = shiftColor(grassBase, 0.84f)
+    val grassLight = shiftColor(grassBase, 1.18f)
+    val grassShadow = shiftColor(grassBase, 0.68f)
 
     drawRect(grassBase, Offset(left, top), Size(tileSize + 0.7f, tileSize + 0.7f))
 

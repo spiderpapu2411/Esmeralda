@@ -2,7 +2,9 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -30,13 +36,13 @@ import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,9 +65,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.parseHexColor
 import com.example.engine.CreatureSpriteView
 import com.example.model.Creature
 import com.example.model.ElementType
@@ -87,7 +96,14 @@ fun ProjectHubScreen(
     onBack: () -> Unit,
     onPlay: (SaveSlot?) -> Unit,
     onEditMap: (GameMap) -> Unit,
-    onCreateMap: (name: String, theme: MapTheme) -> Unit,
+    onCreateMap: (
+        name: String,
+        theme: MapTheme,
+        customThemeName: String?,
+        customGroundHex: String?,
+        width: Int,
+        height: Int
+    ) -> Unit,
     onDeleteMap: (String) -> Unit,
     onEditCreature: (Creature) -> Unit,
     onCreateCreature: () -> Unit,
@@ -245,9 +261,9 @@ fun ProjectHubScreen(
     if (showNewMapDialog) {
         NewMapDialog(
             onDismiss = { showNewMapDialog = false },
-            onCreate = { name, theme ->
+            onCreate = { name, theme, customName, customHex, w, h ->
                 showNewMapDialog = false
-                onCreateMap(name, theme)
+                onCreateMap(name, theme, customName, customHex, w, h)
             }
         )
     }
@@ -314,7 +330,7 @@ private fun MapsTab(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(map.name, style = MaterialTheme.typography.titleMedium)
                                     Text(
-                                        "${map.width}×${map.height} · ${MapTheme.fromKey(map.theme).label} · ${map.portals.size} portales · ${map.encounters.size} salvajes",
+                                        "${map.width}×${map.height} · ${map.displayThemeLabel()} · ${map.portals.size} portales · ${map.encounters.size} salvajes",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -560,18 +576,50 @@ private fun SavesTab(
     }
 }
 
+private val customBiomeSwatches = listOf(
+    "#66C256", "#3E9C48", "#6B7785", "#DCEEFB", "#E2B96E",
+    "#7A4236", "#F2DCA0", "#4F6B4E", "#8A8174", "#2C4246",
+    "#6D28D9", "#BE185D", "#0E7490", "#A16207"
+)
+
+private val mapSizePresets = listOf(
+    16 to 12,
+    24 to 18,
+    32 to 24,
+    48 to 32,
+    64 to 48
+)
+
 @Composable
 private fun NewMapDialog(
     onDismiss: () -> Unit,
-    onCreate: (String, MapTheme) -> Unit
+    onCreate: (
+        name: String,
+        theme: MapTheme,
+        customThemeName: String?,
+        customGroundHex: String?,
+        width: Int,
+        height: Int
+    ) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var theme by remember { mutableStateOf(MapTheme.EMERALD) }
+    var customThemeName by remember { mutableStateOf("") }
+    var customGroundHex by remember { mutableStateOf("#6D28D9") }
+    var widthText by remember { mutableStateOf("24") }
+    var heightText by remember { mutableStateOf("18") }
+
+    val parsedW = (widthText.toIntOrNull() ?: 16).coerceIn(GameMap.MIN_SIZE, GameMap.MAX_SIZE)
+    val parsedH = (heightText.toIntOrNull() ?: 12).coerceIn(GameMap.MIN_SIZE, GameMap.MAX_SIZE)
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Nuevo mapa") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(50) },
@@ -579,25 +627,129 @@ private fun NewMapDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Ambiente visual", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+
+                Text("Ambiente / Bioma", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     MapTheme.entries.forEach { option ->
-                        AssistChip(
+                        val previewColor = parseHexColor(option.previewHex)
+                        FilterChip(
+                            selected = theme == option,
                             onClick = { theme = option },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(previewColor)
+                                        .border(1.dp, Color.Black.copy(alpha = 0.25f), CircleShape)
+                                )
+                            },
                             label = { Text(option.label, style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                 }
-                Text(
-                    "Seleccionado: ${theme.label}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
+
+                if (theme == MapTheme.CUSTOM) {
+                    OutlinedTextField(
+                        value = customThemeName,
+                        onValueChange = { customThemeName = it.take(40) },
+                        label = { Text("Nombre de tu bioma") },
+                        placeholder = { Text("Ej: Reino Cristal") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Color base del suelo", style = MaterialTheme.typography.labelSmall)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        customBiomeSwatches.forEach { hex ->
+                            val selected = customGroundHex.equals(hex, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { customGroundHex = hex }
+                                    .padding(6.dp)
+                                    .clip(CircleShape)
+                                    .background(parseHexColor(hex))
+                                    .border(
+                                        width = if (selected) 3.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.3f),
+                                        shape = CircleShape
+                                    )
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = customGroundHex,
+                        onValueChange = { raw ->
+                            val cleaned = raw.trim().take(7)
+                            customGroundHex = if (cleaned.startsWith("#")) cleaned else "#$cleaned".take(7)
+                        },
+                        label = { Text("Color hex (#RRGGBB)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Text("Tamaño personalizado (${GameMap.MIN_SIZE}–${GameMap.MAX_SIZE})", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = widthText,
+                        onValueChange = { widthText = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Ancho") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = heightText,
+                        onValueChange = { heightText = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Alto") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    mapSizePresets.forEach { (pw, ph) ->
+                        FilterChip(
+                            selected = parsedW == pw && parsedH == ph,
+                            onClick = {
+                                widthText = pw.toString()
+                                heightText = ph.toString()
+                            },
+                            label = { Text("${pw}×${ph}", style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
-            Button(onClick = { onCreate(name.ifBlank { "Ruta Nueva" }, theme) }) {
-                Text("Crear")
+            Button(
+                onClick = {
+                    val validHex = if (Regex("^#[0-9A-Fa-f]{6}$").matches(customGroundHex)) customGroundHex.uppercase() else "#6D28D9"
+                    onCreate(
+                        name.ifBlank { "Ruta Nueva" },
+                        theme,
+                        if (theme == MapTheme.CUSTOM) customThemeName.trim().ifBlank { "Mi Bioma" } else null,
+                        if (theme == MapTheme.CUSTOM) validHex else null,
+                        parsedW,
+                        parsedH
+                    )
+                }
+            ) {
+                Text("Crear (${parsedW}×${parsedH})")
             }
         },
         dismissButton = {

@@ -53,10 +53,12 @@ service cloud.firestore {
       return data.userId == userId &&
         data.projectId == projectId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 50 &&
-        data.width is int && data.width >= 8 && data.width <= 40 &&
-        data.height is int && data.height >= 8 && data.height <= 40 &&
-        data.theme is string && data.theme in ['emerald', 'forest', 'cave', 'town'] &&
-        data.tilesCsv is string && data.tilesCsv.size() >= 1 && data.tilesCsv.size() <= 10000 &&
+        data.width is int && data.width >= 6 && data.width <= 64 &&
+        data.height is int && data.height >= 6 && data.height <= 64 &&
+        data.theme is string && data.theme in ['emerald', 'forest', 'cave', 'town', 'snow', 'desert', 'volcano', 'beach', 'swamp', 'ruins', 'night', 'custom'] &&
+        (!('customThemeName' in data) || data.customThemeName == null || (data.customThemeName is string && data.customThemeName.size() <= 40)) &&
+        (!('customGroundHex' in data) || data.customGroundHex == null || (data.customGroundHex is string && data.customGroundHex.matches('^#[0-9A-Fa-f]{6}$'))) &&
+        data.tilesCsv is string && data.tilesCsv.size() >= 1 && data.tilesCsv.size() <= 20000 &&
         data.portals is list && data.portals.size() <= 30 &&
         (data.portals.size() == 0 || data.portals[0] is map) &&
         data.encounters is list && data.encounters.size() <= 20 &&
@@ -69,7 +71,7 @@ service cloud.firestore {
       return data.userId == userId &&
         data.projectId == projectId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
-        data.elementType is string && data.elementType in ['grass', 'fire', 'water', 'electric', 'rock', 'psychic', 'normal', 'dark'] &&
+        data.elementType is string && data.elementType in ['normal', 'fire', 'water', 'grass', 'electric', 'ice', 'fighting', 'poison', 'ground', 'flying', 'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel', 'fairy'] &&
         data.hp is int && data.hp >= 10 && data.hp <= 300 &&
         data.attack is int && data.attack >= 5 && data.attack <= 200 &&
         data.defense is int && data.defense >= 5 && data.defense <= 200 &&
@@ -90,8 +92,8 @@ service cloud.firestore {
         data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
         data.role is string && data.role in ['npc', 'healer', 'trainer'] &&
         data.mapId is string && data.mapId.size() >= 1 && data.mapId.size() <= 128 &&
-        data.posX is int && data.posX >= 0 && data.posX <= 40 &&
-        data.posY is int && data.posY >= 0 && data.posY <= 40 &&
+        data.posX is int && data.posX >= 0 && data.posX <= 64 &&
+        data.posY is int && data.posY >= 0 && data.posY <= 64 &&
         data.facing is string && data.facing in ['down', 'up', 'left', 'right'] &&
         data.spriteStyle is int && data.spriteStyle >= 0 && data.spriteStyle <= 5 &&
         data.dialogIntro is string && data.dialogIntro.size() <= 300 &&
@@ -107,8 +109,8 @@ service cloud.firestore {
         data.projectId == projectId &&
         data.slotName is string && data.slotName.size() >= 1 && data.slotName.size() <= 50 &&
         data.currentMapId is string && data.currentMapId.size() >= 1 && data.currentMapId.size() <= 128 &&
-        data.playerX is int && data.playerX >= 0 && data.playerX <= 40 &&
-        data.playerY is int && data.playerY >= 0 && data.playerY <= 40 &&
+        data.playerX is int && data.playerX >= 0 && data.playerX <= 64 &&
+        data.playerY is int && data.playerY >= 0 && data.playerY <= 64 &&
         data.facing is string && data.facing in ['down', 'up', 'left', 'right'] &&
         data.party is list && data.party.size() >= 1 && data.party.size() <= 6 &&
         data.party[0] is map &&
@@ -154,7 +156,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
           isValidId(projectId) && isValidId(mapId) &&
           incoming().keys().hasAll(['userId', 'projectId', 'name', 'width', 'height', 'theme', 'tilesCsv', 'portals', 'encounters', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'projectId', 'name', 'width', 'height', 'theme', 'tilesCsv', 'portals', 'encounters', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'name', 'width', 'height', 'theme', 'customThemeName', 'customGroundHex', 'tilesCsv', 'portals', 'encounters', 'createdAt', 'updatedAt']) &&
           isValidMap(incoming(), userId, projectId);
         allow update: if isOwner(userId) &&
           isValidId(projectId) && isValidId(mapId) &&
@@ -162,7 +164,7 @@ service cloud.firestore {
           incoming().userId == existing().userId &&
           incoming().projectId == existing().projectId &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'width', 'height', 'theme', 'tilesCsv', 'portals', 'encounters', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'width', 'height', 'theme', 'customThemeName', 'customGroundHex', 'tilesCsv', 'portals', 'encounters', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(mapId);
       }
 

@@ -17,40 +17,103 @@ data class AttackOutcome(
 object BattleEngine {
 
     fun typeMultiplier(attackType: ElementType, defenderType: ElementType): Float = when (attackType) {
-        ElementType.GRASS -> when (defenderType) {
-            ElementType.WATER, ElementType.ROCK -> 2.0f
-            ElementType.FIRE, ElementType.GRASS -> 0.5f
-            else -> 1.0f
+        ElementType.NORMAL -> when (defenderType) {
+            ElementType.ROCK, ElementType.STEEL -> 0.5f
+            ElementType.GHOST -> 0f
+            else -> 1f
         }
         ElementType.FIRE -> when (defenderType) {
-            ElementType.GRASS -> 2.0f
-            ElementType.WATER, ElementType.ROCK, ElementType.FIRE -> 0.5f
-            else -> 1.0f
+            ElementType.GRASS, ElementType.ICE, ElementType.BUG, ElementType.STEEL -> 2f
+            ElementType.FIRE, ElementType.WATER, ElementType.ROCK, ElementType.DRAGON -> 0.5f
+            else -> 1f
         }
         ElementType.WATER -> when (defenderType) {
-            ElementType.FIRE, ElementType.ROCK -> 2.0f
-            ElementType.WATER, ElementType.GRASS -> 0.5f
-            else -> 1.0f
+            ElementType.FIRE, ElementType.GROUND, ElementType.ROCK -> 2f
+            ElementType.WATER, ElementType.GRASS, ElementType.DRAGON -> 0.5f
+            else -> 1f
+        }
+        ElementType.GRASS -> when (defenderType) {
+            ElementType.WATER, ElementType.GROUND, ElementType.ROCK -> 2f
+            ElementType.FIRE, ElementType.GRASS, ElementType.POISON, ElementType.FLYING, ElementType.BUG, ElementType.DRAGON, ElementType.STEEL -> 0.5f
+            else -> 1f
         }
         ElementType.ELECTRIC -> when (defenderType) {
-            ElementType.WATER -> 2.0f
-            ElementType.ROCK, ElementType.GRASS, ElementType.ELECTRIC -> 0.5f
-            else -> 1.0f
+            ElementType.WATER, ElementType.FLYING -> 2f
+            ElementType.ELECTRIC, ElementType.GRASS, ElementType.DRAGON -> 0.5f
+            ElementType.GROUND -> 0f
+            else -> 1f
         }
-        ElementType.ROCK -> when (defenderType) {
-            ElementType.FIRE, ElementType.ELECTRIC -> 2.0f
-            ElementType.WATER, ElementType.GRASS -> 0.5f
-            else -> 1.0f
+        ElementType.ICE -> when (defenderType) {
+            ElementType.GRASS, ElementType.GROUND, ElementType.FLYING, ElementType.DRAGON -> 2f
+            ElementType.FIRE, ElementType.WATER, ElementType.ICE, ElementType.STEEL -> 0.5f
+            else -> 1f
+        }
+        ElementType.FIGHTING -> when (defenderType) {
+            ElementType.NORMAL, ElementType.ICE, ElementType.ROCK, ElementType.DARK, ElementType.STEEL -> 2f
+            ElementType.POISON, ElementType.FLYING, ElementType.PSYCHIC, ElementType.BUG, ElementType.FAIRY -> 0.5f
+            ElementType.GHOST -> 0f
+            else -> 1f
+        }
+        ElementType.POISON -> when (defenderType) {
+            ElementType.GRASS, ElementType.FAIRY -> 2f
+            ElementType.POISON, ElementType.GROUND, ElementType.ROCK, ElementType.GHOST -> 0.5f
+            ElementType.STEEL -> 0f
+            else -> 1f
+        }
+        ElementType.GROUND -> when (defenderType) {
+            ElementType.FIRE, ElementType.ELECTRIC, ElementType.POISON, ElementType.ROCK, ElementType.STEEL -> 2f
+            ElementType.GRASS, ElementType.BUG -> 0.5f
+            ElementType.FLYING -> 0f
+            else -> 1f
+        }
+        ElementType.FLYING -> when (defenderType) {
+            ElementType.GRASS, ElementType.FIGHTING, ElementType.BUG -> 2f
+            ElementType.ELECTRIC, ElementType.ROCK, ElementType.STEEL -> 0.5f
+            else -> 1f
         }
         ElementType.PSYCHIC -> when (defenderType) {
+            ElementType.FIGHTING, ElementType.POISON -> 2f
+            ElementType.PSYCHIC, ElementType.STEEL -> 0.5f
+            ElementType.DARK -> 0f
+            else -> 1f
+        }
+        ElementType.BUG -> when (defenderType) {
+            ElementType.GRASS, ElementType.PSYCHIC, ElementType.DARK -> 2f
+            ElementType.FIRE, ElementType.FIGHTING, ElementType.POISON, ElementType.FLYING, ElementType.GHOST, ElementType.STEEL, ElementType.FAIRY -> 0.5f
+            else -> 1f
+        }
+        ElementType.ROCK -> when (defenderType) {
+            ElementType.FIRE, ElementType.ICE, ElementType.FLYING, ElementType.BUG -> 2f
+            ElementType.FIGHTING, ElementType.GROUND, ElementType.STEEL -> 0.5f
+            else -> 1f
+        }
+        ElementType.GHOST -> when (defenderType) {
+            ElementType.PSYCHIC, ElementType.GHOST -> 2f
             ElementType.DARK -> 0.5f
-            else -> 1.0f
+            ElementType.NORMAL -> 0f
+            else -> 1f
+        }
+        ElementType.DRAGON -> when (defenderType) {
+            ElementType.DRAGON -> 2f
+            ElementType.STEEL -> 0.5f
+            ElementType.FAIRY -> 0f
+            else -> 1f
         }
         ElementType.DARK -> when (defenderType) {
-            ElementType.PSYCHIC -> 2.0f
-            else -> 1.0f
+            ElementType.PSYCHIC, ElementType.GHOST -> 2f
+            ElementType.FIGHTING, ElementType.DARK, ElementType.FAIRY -> 0.5f
+            else -> 1f
         }
-        ElementType.NORMAL -> 1.0f
+        ElementType.STEEL -> when (defenderType) {
+            ElementType.ICE, ElementType.ROCK, ElementType.FAIRY -> 2f
+            ElementType.FIRE, ElementType.WATER, ElementType.ELECTRIC, ElementType.STEEL -> 0.5f
+            else -> 1f
+        }
+        ElementType.FAIRY -> when (defenderType) {
+            ElementType.FIGHTING, ElementType.DRAGON, ElementType.DARK -> 2f
+            ElementType.FIRE, ElementType.POISON, ElementType.STEEL -> 0.5f
+            else -> 1f
+        }
     }
 
     fun calculateAttack(
@@ -66,12 +129,21 @@ object BattleEngine {
             return AttackOutcome(0, 1.0f, false, "¡El ataque falló!")
         }
 
-        val atk = attacker.statAtLevel(attacker.attack, attackerLevel).toFloat()
-        val def = defender.statAtLevel(defender.defense, defenderLevel).toFloat().coerceAtLeast(1f)
         val moveType = ElementType.fromKey(move.elementType)
         val defType = ElementType.fromKey(defender.elementType)
-        val stab = if (move.elementType == attacker.elementType) 1.25f else 1.0f
         val eff = typeMultiplier(moveType, defType)
+        if (eff == 0f) {
+            return AttackOutcome(
+                damage = 0,
+                effectiveness = 0f,
+                hit = true,
+                message = "¡No afecta a ${defender.name}!"
+            )
+        }
+
+        val atk = attacker.statAtLevel(attacker.attack, attackerLevel).toFloat()
+        val def = defender.statAtLevel(defender.defense, defenderLevel).toFloat().coerceAtLeast(1f)
+        val stab = if (move.elementType == attacker.elementType) 1.25f else 1.0f
         val variance = rng.nextFloat() * 0.15f + 0.85f
 
         val rawDamage = ((((2f * attackerLevel / 5f + 2f) * move.power * (atk / def)) / 24f) + 2f) * stab * eff * variance

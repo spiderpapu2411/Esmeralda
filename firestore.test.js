@@ -77,8 +77,8 @@ function sampleCreature(uid = ALICE_UID, projectId = "proj_1", ts = new Date(Dat
     defense: 49,
     speed: 45,
     moves: [
-      { name: "Hoja Rápida", elementType: "grass", power: 40, accuracy: 95 },
-      { name: "Placaje", elementType: "normal", power: 35, accuracy: 100 },
+      { name: "Hoja Rápida", elementType: "grass", power: 40, accuracy: 95, pp: 15 },
+      { name: "Placaje", elementType: "normal", power: 35, accuracy: 100, pp: 25 },
     ],
     silhouetteId: 0,
     accentColorHex: "#10B981",
@@ -234,17 +234,33 @@ test("Owner can list empty subcollections, create, update, and delete all entiti
     alice.doc(base).update({ isAdmin: true, updatedAt: new Date(Date.now() - 500) })
   );
 
-  // Create & update map
+  // Create & update map including custom biome and 64x48 size
   await assertSucceeds(alice.doc(`${base}/maps/map_town`).set(sampleMap()));
   await assertSucceeds(
     alice.doc(`${base}/maps/map_town`).update({ tilesCsv: "1,1,1,1", updatedAt: new Date(Date.now() - 1000) })
   );
+  await assertSucceeds(
+    alice.doc(`${base}/maps/map_custom`).set({
+      ...sampleMap(),
+      width: 64,
+      height: 48,
+      theme: "custom",
+      customThemeName: "Reino Cristal",
+      customGroundHex: "#6D28D9",
+    })
+  );
   await assertFails(
-    alice.doc(`${base}/maps/map_bad`).set({ ...sampleMap(), theme: "volcano" })
+    alice.doc(`${base}/maps/map_bad`).set({ ...sampleMap(), theme: "invalid_biome" })
   );
 
-  // Create & update creature with optional Base64 sprites
+  // Create & update creature with optional Base64 sprites and new elemental types
   await assertSucceeds(alice.doc(`${base}/creatures/cr_1`).set(sampleCreature()));
+  await assertSucceeds(
+    alice.doc(`${base}/creatures/cr_ice`).set({ ...sampleCreature(), name: "Glacio", elementType: "ice" })
+  );
+  await assertSucceeds(
+    alice.doc(`${base}/creatures/cr_fairy`).set({ ...sampleCreature(), name: "HadaLuz", elementType: "fairy" })
+  );
   await assertSucceeds(
     alice.doc(`${base}/creatures/cr_1`).update({
       frontSpriteBase64: "iVBORw0KGgo=",

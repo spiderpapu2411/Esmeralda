@@ -75,7 +75,7 @@ fun BattleOverlay(
     potions: Int,
     spheres: Int,
     onSelectMenu: (BattleMenuMode) -> Unit,
-    onUseMove: (MoveData) -> Unit,
+    onUseMove: (MoveData, Int) -> Unit,
     onUsePotion: () -> Unit,
     onThrowSphere: () -> Unit,
     onSwitchCreature: (Int) -> Unit,
@@ -282,18 +282,22 @@ fun BattleOverlay(
                             ) {
                                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     moves.getOrNull(0)?.let { m ->
-                                        RetroMenuBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked, isCompact = true) { onUseMove(m) }
+                                        val left = battle.remainingPp(battle.playerIndex, 0, m.pp.coerceIn(1, 99))
+                                        RetroMenuBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked && left > 0, isCompact = true, subLabel = "POD ${m.power} · PP $left/${m.pp.coerceIn(1, 99)}") { onUseMove(m, 0) }
                                     }
                                     moves.getOrNull(1)?.let { m ->
-                                        RetroMenuBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked, isCompact = true) { onUseMove(m) }
+                                        val left = battle.remainingPp(battle.playerIndex, 1, m.pp.coerceIn(1, 99))
+                                        RetroMenuBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked && left > 0, isCompact = true, subLabel = "POD ${m.power} · PP $left/${m.pp.coerceIn(1, 99)}") { onUseMove(m, 1) }
                                     } ?: RetroMenuBtn("VOLVER", Color(0xFF64748B), Modifier.weight(1f), true, isCompact = true) { onSelectMenu(BattleMenuMode.MAIN) }
                                 }
                                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     moves.getOrNull(2)?.let { m ->
-                                        RetroMenuBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked, isCompact = true) { onUseMove(m) }
+                                        val left = battle.remainingPp(battle.playerIndex, 2, m.pp.coerceIn(1, 99))
+                                        RetroMenuBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked && left > 0, isCompact = true, subLabel = "POD ${m.power} · PP $left/${m.pp.coerceIn(1, 99)}") { onUseMove(m, 2) }
                                     } ?: RetroMenuBtn("VOLVER", Color(0xFF64748B), Modifier.weight(1f), true, isCompact = true) { onSelectMenu(BattleMenuMode.MAIN) }
                                     moves.getOrNull(3)?.let { m ->
-                                        RetroMenuBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked, isCompact = true) { onUseMove(m) }
+                                        val left = battle.remainingPp(battle.playerIndex, 3, m.pp.coerceIn(1, 99))
+                                        RetroMenuBtn(m.name, ElementType.fromKey(m.elementType).color, Modifier.weight(1f), !battle.locked && left > 0, isCompact = true, subLabel = "POD ${m.power} · PP $left/${m.pp.coerceIn(1, 99)}") { onUseMove(m, 3) }
                                     } ?: RetroMenuBtn("ATRÁS", Color(0xFF475569), Modifier.weight(1f), true, isCompact = true) { onSelectMenu(BattleMenuMode.MAIN) }
                                 }
                             }
@@ -507,6 +511,7 @@ private fun RetroMenuBtn(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     isCompact: Boolean = false,
+    subLabel: String? = null,
     onClick: () -> Unit
 ) {
     val bgTop = if (enabled) Color(0xFFFFFFFF) else Color(0xFFE2E8F0)
@@ -538,15 +543,27 @@ private fun RetroMenuBtn(
             fontWeight = FontWeight.Black
         )
         Spacer(Modifier.width(3.dp))
-        Text(
-            text = label,
-            color = if (enabled) DialogInk else Color(0xFF64748B),
-            fontFamily = if (isCompact) UiBodyFont else PixelDisplayFont,
-            fontWeight = FontWeight.Bold,
-            fontSize = if (isCompact) 11.sp else 9.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(end = 6.dp)
-        )
+        Column(modifier = Modifier.padding(end = 6.dp)) {
+            Text(
+                text = label,
+                color = if (enabled) DialogInk else Color(0xFF64748B),
+                fontFamily = if (isCompact) UiBodyFont else PixelDisplayFont,
+                fontWeight = FontWeight.Bold,
+                fontSize = if (isCompact) 11.sp else 9.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subLabel != null) {
+                Text(
+                    text = subLabel,
+                    color = if (enabled) Color(0xFF475569) else Color(0xFF94A3B8),
+                    fontFamily = MonoDataFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 8.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

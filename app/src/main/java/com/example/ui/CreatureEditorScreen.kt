@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -57,9 +60,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.engine.CreatureSpriteView
 import com.example.model.Creature
@@ -99,6 +104,7 @@ fun CreatureEditorScreen(
     }
 
     var pickingBackSlot by remember { mutableStateOf(false) }
+    var pickingTypeForMoveIdx by remember { mutableStateOf<Int?>(null) }
 
     // Zero-permission Android Photo Picker (Google Play policy compliant!)
     val photoPicker = rememberLauncherForActivityResult(
@@ -244,25 +250,25 @@ fun CreatureEditorScreen(
                             )
                         }
                     }
-                    // Quick links to open-license sprite sites
+                    // Quick links to filtered open-license monster sprite searches
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(onClick = { uriHandler.openUri("https://opengameart.org/") }) {
+                        OutlinedButton(onClick = { uriHandler.openUri("https://itch.io/game-assets/tag-monster/tag-pixel-art/free") }) {
                             Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("OpenGameArt")
+                            Text("Monstruos itch.io")
                         }
-                        OutlinedButton(onClick = { uriHandler.openUri("https://itch.io/game-assets/free/tag-pixel-art") }) {
+                        OutlinedButton(onClick = { uriHandler.openUri("https://opengameart.org/art-search?keys=monster+sprite") }) {
                             Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("itch.io")
+                            Text("OpenGameArt Criaturas")
                         }
                         OutlinedButton(onClick = { uriHandler.openUri("https://kenney.nl/assets") }) {
                             Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Kenney")
+                            Text("Kenney CC0")
                         }
                     }
                 }
@@ -280,7 +286,7 @@ fun CreatureEditorScreen(
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Tipo elemental", style = MaterialTheme.typography.labelLarge)
+                Text("Tipo elemental (${ElementType.entries.size} tipos)", style = MaterialTheme.typography.labelLarge)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -289,6 +295,15 @@ fun CreatureEditorScreen(
                         FilterChip(
                             selected = elementType == type,
                             onClick = { elementType = type },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(type.color)
+                                        .border(0.8.dp, Color.Black.copy(alpha = 0.25f), CircleShape)
+                                )
+                            },
                             label = { Text(type.label) }
                         )
                     }
@@ -317,12 +332,17 @@ fun CreatureEditorScreen(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Ataques (${moves.size}/4)", style = MaterialTheme.typography.titleMedium)
                     moves.forEachIndexed { idx, move ->
+                        val t = ElementType.fromKey(move.elementType)
+                        var powerText by remember(idx, initial.id, move.name) { mutableStateOf(move.power.toString()) }
+                        var accText by remember(idx, initial.id, move.name) { mutableStateOf(move.accuracy.toString()) }
+                        var ppText by remember(idx, initial.id, move.name) { mutableStateOf(move.pp.toString()) }
+
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     OutlinedTextField(
                                         value = move.name,
@@ -337,27 +357,76 @@ fun CreatureEditorScreen(
                                         }
                                     }
                                 }
+                                FilterChip(
+                                    selected = true,
+                                    onClick = { pickingTypeForMoveIdx = idx },
+                                    leadingIcon = {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(t.color)
+                                                .border(0.8.dp, Color.Black.copy(alpha = 0.25f), CircleShape)
+                                        )
+                                    },
+                                    label = { Text("Tipo: ${t.label} (cambiar)") }
+                                )
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    val t = ElementType.fromKey(move.elementType)
-                                    TextButton(onClick = {
-                                        val next = ElementType.entries[(t.ordinal + 1) % ElementType.entries.size]
-                                        moves[idx] = move.copy(elementType = next.key)
-                                    }) { Text("Tipo: ${t.label}") }
-                                    TextButton(onClick = {
-                                        val nextPow = if (move.power >= 100) 25 else move.power + 15
-                                        moves[idx] = move.copy(power = nextPow)
-                                    }) { Text("Pod: ${move.power}") }
+                                    OutlinedTextField(
+                                        value = powerText,
+                                        onValueChange = { raw ->
+                                            val digits = raw.filter(Char::isDigit).take(3)
+                                            powerText = digits
+                                            digits.toIntOrNull()?.let { v ->
+                                                moves[idx] = moves[idx].copy(power = v.coerceIn(5, 250))
+                                            }
+                                        },
+                                        label = { Text("Daño") },
+                                        supportingText = { Text("5–250") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedTextField(
+                                        value = accText,
+                                        onValueChange = { raw ->
+                                            val digits = raw.filter(Char::isDigit).take(3)
+                                            accText = digits
+                                            digits.toIntOrNull()?.let { v ->
+                                                moves[idx] = moves[idx].copy(accuracy = v.coerceIn(1, 100))
+                                            }
+                                        },
+                                        label = { Text("Prec. %") },
+                                        supportingText = { Text("1–100") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedTextField(
+                                        value = ppText,
+                                        onValueChange = { raw ->
+                                            val digits = raw.filter(Char::isDigit).take(2)
+                                            ppText = digits
+                                            digits.toIntOrNull()?.let { v ->
+                                                moves[idx] = moves[idx].copy(pp = v.coerceIn(1, 99))
+                                            }
+                                        },
+                                        label = { Text("PP / Coste") },
+                                        supportingText = { Text("1–99") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
                             }
                         }
                     }
                     if (moves.size < 4) {
                         OutlinedButton(
-                            onClick = { moves.add(MoveData("Golpe", elementType.key, 45, 95)) },
+                            onClick = { moves.add(MoveData("Golpe", elementType.key, 45, 95, 15)) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null)
@@ -369,6 +438,53 @@ fun CreatureEditorScreen(
             }
 
             Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    pickingTypeForMoveIdx?.let { moveIdx ->
+        val currentMove = moves.getOrNull(moveIdx)
+        if (currentMove != null) {
+            AlertDialog(
+                onDismissRequest = { pickingTypeForMoveIdx = null },
+                title = { Text("Tipo del ataque") },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ElementType.entries.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                pair.forEach { option ->
+                                    FilterChip(
+                                        selected = currentMove.elementType == option.key,
+                                        onClick = {
+                                            moves[moveIdx] = currentMove.copy(elementType = option.key)
+                                            pickingTypeForMoveIdx = null
+                                        },
+                                        leadingIcon = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(option.color)
+                                            )
+                                        },
+                                        label = { Text(option.label) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { pickingTypeForMoveIdx = null }) { Text("Cerrar") }
+                }
+            )
         }
     }
 }

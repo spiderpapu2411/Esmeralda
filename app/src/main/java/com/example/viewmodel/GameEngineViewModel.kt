@@ -34,9 +34,12 @@ data class BattleState(
     val playerIndex: Int = 0,
     val menuMode: BattleMenuMode = BattleMenuMode.MAIN,
     val message: String = "",
-    val locked: Boolean = false
+    val locked: Boolean = false,
+    val movePpUsed: Map<String, Int> = emptyMap()
 ) {
     val currentEnemy: Pair<Creature, Int>? get() = enemyQueue.getOrNull(enemyIndex)
+    fun remainingPp(playerIdx: Int, moveIdx: Int, maxPp: Int): Int =
+        (maxPp - (movePpUsed["${playerIdx}_$moveIdx"] ?: 0)).coerceAtLeast(0)
 }
 
 data class GameSessionState(
@@ -333,16 +336,25 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
         _state.update { it.copy(battle = b.copy(menuMode = mode)) }
     }
 
-    fun useMove(move: MoveData) {
+    fun useMove(move: MoveData, moveIndex: Int = -1) {
         val current = _state.value
         val b = current.battle ?: return
         if (b.locked) return
         val playerMember = current.party.getOrNull(b.playerIndex) ?: return
         val playerCreature = current.creatures[playerMember.creatureId] ?: return
         val (enemyCreature, enemyLevel) = b.currentEnemy ?: return
+        val maxPp = move.pp.coerceIn(1, 99)
+        val ppKey = if (moveIndex >= 0) "${b.playerIndex}_$moveIndex" else null
+        if (ppKey != null && b.remainingPp(b.playerIndex, moveIndex, maxPp) <= 0) {
+            _state.update { it.copy(battle = b.copy(message = "¡Sin PP para ${move.name}!")) }
+            return
+        }
+        val nextPpUsed = if (ppKey != null) {
+            b.movePpUsed + (ppKey to ((b.movePpUsed[ppKey] ?: 0) + 1))
+        } else b.movePpUsed
 
         viewModelScope.launch {
-            _state.update { it.copy(battle = b.copy(locked = true, menuMode = BattleMenuMode.MAIN)) }
+            _state.update { it.copy(battle = b.copy(locked = true, menuMode = BattleMenuMode.MAIN, movePpUsed = nextPpUsed)) }
             val playerHit = BattleEngine.calculateAttack(
                 playerCreature, playerMember.level, enemyCreature, enemyLevel, move
             )

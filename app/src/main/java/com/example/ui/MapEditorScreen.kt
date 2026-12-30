@@ -21,16 +21,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoorFront
 import androidx.compose.material.icons.rounded.Grass
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -60,6 +64,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.engine.drawCharacterSprite
 import com.example.engine.drawPixelTile
@@ -73,6 +78,7 @@ import com.example.model.SpriteAssetSlots
 import com.example.model.SpriteCodec
 import com.example.model.TileType
 import com.example.model.Trainer
+import com.example.model.parseHexColor
 
 private enum class MapTool { PAINT, PORTAL }
 
@@ -91,13 +97,17 @@ fun MapEditorScreen(
 
     var name by remember(initialMap.id) { mutableStateOf(initialMap.name) }
     var theme by remember(initialMap.id) { mutableStateOf(MapTheme.fromKey(initialMap.theme)) }
-    val width = initialMap.width
-    val height = initialMap.height
+    var customThemeName by remember(initialMap.id) { mutableStateOf(initialMap.customThemeName.orEmpty()) }
+    var customGroundHex by remember(initialMap.id) { mutableStateOf(initialMap.customGroundHex ?: "#6D28D9") }
+    var width by remember(initialMap.id) { mutableIntStateOf(initialMap.width) }
+    var height by remember(initialMap.id) { mutableIntStateOf(initialMap.height) }
+
+    val customGroundColor = if (theme == MapTheme.CUSTOM) parseHexColor(customGroundHex, Color(0xFF6D28D9)) else null
 
     val tiles = remember(initialMap.id) {
         mutableStateListOf<Int>().apply { addAll(initialMap.tileArray().toList()) }
     }
-    val undoStack = remember { mutableStateListOf<List<Int>>() }
+    val undoStack = remember { mutableStateListOf<Triple<Int, Int, List<Int>>>() }
     val portals = remember(initialMap.id) {
         mutableStateListOf<Portal>().apply { addAll(initialMap.portals) }
     }
@@ -108,6 +118,8 @@ fun MapEditorScreen(
     var selectedTile by remember { mutableStateOf(TileType.GRASS) }
     var tool by remember { mutableStateOf(MapTool.PAINT) }
     var showEncountersDialog by remember { mutableStateOf(false) }
+    var showResizeDialog by remember { mutableStateOf(false) }
+    var showCustomBiomeDialog by remember { mutableStateOf(false) }
     var portalTargetCoord by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val customBitmaps = remember(customAssets) {
         customAssets.mapValues { (_, b64) -> SpriteCodec.decodeBase64ToImageBitmap(b64) }
@@ -115,7 +127,7 @@ fun MapEditorScreen(
 
     fun pushUndo() {
         if (undoStack.size >= 16) undoStack.removeAt(0)
-        undoStack.add(tiles.toList())
+        undoStack.add(Triple(width, height, tiles.toList()))
     }
 
     fun applyAt(x: Int, y: Int) {
@@ -151,7 +163,9 @@ fun MapEditorScreen(
                     IconButton(
                         onClick = {
                             if (undoStack.isNotEmpty()) {
-                                val prev = undoStack.removeAt(undoStack.lastIndex)
+                                val (pw, ph, prev) = undoStack.removeAt(undoStack.lastIndex)
+                                width = pw
+                                height = ph
                                 tiles.clear()
                                 tiles.addAll(prev)
                             }
@@ -165,10 +179,15 @@ fun MapEditorScreen(
                     }
                     Button(
                         onClick = {
+                            val validHex = if (Regex("^#[0-9A-Fa-f]{6}$").matches(customGroundHex)) customGroundHex.uppercase() else "#6D28D9"
                             onSave(
                                 initialMap.copy(
                                     name = name.ifBlank { "Mapa" },
+                                    width = width,
+                                    height = height,
                                     theme = theme.key,
+                                    customThemeName = if (theme == MapTheme.CUSTOM) customThemeName.trim().ifBlank { "Mi Bioma" } else null,
+                                    customGroundHex = if (theme == MapTheme.CUSTOM) validHex else null,
                                     tilesCsv = GameMap.encodeTiles(tiles.toIntArray()),
                                     portals = portals.toList(),
                                     encounters = encounters.toList()
@@ -225,10 +244,37 @@ fun MapEditorScreen(
                     leadingIcon = { Icon(Icons.Rounded.DoorFront, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     label = { Text("Portal (${portals.size})") }
                 )
+                FilterChip(
+                    selected = false,
+                    onClick = { showResizeDialog = true },
+                    leadingIcon = { Icon(Icons.Rounded.AspectRatio, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("${width}×${height}") }
+                )
+                if (theme == MapTheme.CUSTOM) {
+                    FilterChip(
+                        selected = true,
+                        onClick = { showCustomBiomeDialog = true },
+                        leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(customThemeName.ifBlank { "Mi Bioma" }) }
+                    )
+                }
                 MapTheme.entries.forEach { option ->
+                    val dotColor = if (option == MapTheme.CUSTOM) parseHexColor(customGroundHex) else parseHexColor(option.previewHex)
                     FilterChip(
                         selected = theme == option,
-                        onClick = { theme = option },
+                        onClick = {
+                            theme = option
+                            if (option == MapTheme.CUSTOM) showCustomBiomeDialog = true
+                        },
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                                    .border(0.8.dp, Color.Black.copy(alpha = 0.25f), CircleShape)
+                            )
+                        },
                         label = { Text(option.label) }
                     )
                 }
@@ -295,7 +341,8 @@ fun MapEditorScreen(
                                     top = y * tilePx,
                                     tileSize = tilePx,
                                     isPortal = portalSet.contains(x to y),
-                                    customBitmap = customBitmaps[SpriteAssetSlots.tileAssetId(t)]
+                                    customBitmap = customBitmaps[SpriteAssetSlots.tileAssetId(t)],
+                                    customGroundColor = customGroundColor
                                 )
                             }
                         }
@@ -362,7 +409,8 @@ fun MapEditorScreen(
                                     left = 0f,
                                     top = 0f,
                                     tileSize = size.width,
-                                    customBitmap = customBitmaps[SpriteAssetSlots.tileAssetId(tile)]
+                                    customBitmap = customBitmaps[SpriteAssetSlots.tileAssetId(tile)],
+                                    customGroundColor = customGroundColor
                                 )
                             }
                             Spacer(Modifier.height(3.dp))
@@ -406,7 +454,7 @@ fun MapEditorScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { destX = (destX - 1).coerceAtLeast(0) }) { Text("-") }
                                 Text("$destX")
-                                TextButton(onClick = { destX = (destX + 1).coerceAtMost(39) }) { Text("+") }
+                                TextButton(onClick = { destX = (destX + 1).coerceAtMost(GameMap.MAX_SIZE - 1) }) { Text("+") }
                             }
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -414,7 +462,7 @@ fun MapEditorScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { destY = (destY - 1).coerceAtLeast(0) }) { Text("-") }
                                 Text("$destY")
-                                TextButton(onClick = { destY = (destY + 1).coerceAtMost(39) }) { Text("+") }
+                                TextButton(onClick = { destY = (destY + 1).coerceAtMost(GameMap.MAX_SIZE - 1) }) { Text("+") }
                             }
                         }
                     }
@@ -500,6 +548,140 @@ fun MapEditorScreen(
             },
             confirmButton = {
                 Button(onClick = { showEncountersDialog = false }) { Text("Listo") }
+            }
+        )
+    }
+
+    // Resize grid dialog (6x6 to 64x64 preserving existing tiles)
+    if (showResizeDialog) {
+        var wText by remember { mutableStateOf(width.toString()) }
+        var hText by remember { mutableStateOf(height.toString()) }
+        val newW = (wText.toIntOrNull() ?: width).coerceIn(GameMap.MIN_SIZE, GameMap.MAX_SIZE)
+        val newH = (hText.toIntOrNull() ?: height).coerceIn(GameMap.MIN_SIZE, GameMap.MAX_SIZE)
+        val presets = listOf(16 to 12, 24 to 18, 32 to 24, 48 to 32, 64 to 48)
+
+        AlertDialog(
+            onDismissRequest = { showResizeDialog = false },
+            title = { Text("Tamaño de la cuadrícula") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Elige de ${GameMap.MIN_SIZE}×${GameMap.MIN_SIZE} hasta ${GameMap.MAX_SIZE}×${GameMap.MAX_SIZE}. Las casillas dibujadas se conservan.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = wText,
+                            onValueChange = { wText = it.filter(Char::isDigit).take(2) },
+                            label = { Text("Ancho") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = hText,
+                            onValueChange = { hText = it.filter(Char::isDigit).take(2) },
+                            label = { Text("Alto") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        presets.forEach { (pw, ph) ->
+                            FilterChip(
+                                selected = newW == pw && newH == ph,
+                                onClick = {
+                                    wText = pw.toString()
+                                    hText = ph.toString()
+                                },
+                                label = { Text("${pw}×${ph}") }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (newW != width || newH != height) {
+                        pushUndo()
+                        val resized = GameMap.resizeTiles(tiles.toIntArray(), width, height, newW, newH)
+                        width = newW
+                        height = newH
+                        tiles.clear()
+                        tiles.addAll(resized.toList())
+                        portals.removeAll { it.fromX >= newW || it.fromY >= newH }
+                    }
+                    showResizeDialog = false
+                }) { Text("Aplicar (${newW}×${newH})") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResizeDialog = false }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    // Custom biome editor dialog
+    if (showCustomBiomeDialog) {
+        val swatches = listOf(
+            "#6D28D9", "#BE185D", "#0E7490", "#A16207", "#66C256",
+            "#3E9C48", "#6B7785", "#DCEEFB", "#E2B96E", "#7A4236",
+            "#F2DCA0", "#4F6B4E", "#8A8174", "#2C4246"
+        )
+        AlertDialog(
+            onDismissRequest = { showCustomBiomeDialog = false },
+            title = { Text("Bioma personalizado") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = customThemeName,
+                        onValueChange = { customThemeName = it.take(40) },
+                        label = { Text("Nombre del bioma") },
+                        placeholder = { Text("Ej: Reino Cristal") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Color base del suelo", style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        swatches.forEach { hex ->
+                            val selected = customGroundHex.equals(hex, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { customGroundHex = hex }
+                                    .padding(6.dp)
+                                    .clip(CircleShape)
+                                    .background(parseHexColor(hex))
+                                    .border(
+                                        width = if (selected) 3.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.3f),
+                                        shape = CircleShape
+                                    )
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = customGroundHex,
+                        onValueChange = { raw ->
+                            val cleaned = raw.trim().take(7)
+                            customGroundHex = if (cleaned.startsWith("#")) cleaned else "#$cleaned".take(7)
+                        },
+                        label = { Text("Color hex (#RRGGBB)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showCustomBiomeDialog = false }) { Text("Listo") }
             }
         )
     }

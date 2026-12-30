@@ -22,14 +22,24 @@ sealed interface UiState<out T> {
 }
 
 enum class ElementType(val key: String, val label: String, val color: Color, val hex: String) {
-    GRASS("grass", "Planta", EmeraldPrimary, "#10B981"),
+    NORMAL("normal", "Normal", Color(0xFFA8A29E), "#A8A29E"),
     FIRE("fire", "Fuego", BattleRed, "#EF4444"),
     WATER("water", "Agua", WaterBlue, "#3B82F6"),
+    GRASS("grass", "Planta", EmeraldPrimary, "#10B981"),
     ELECTRIC("electric", "Eléctrico", ElectricGold, "#FACC15"),
+    ICE("ice", "Hielo", Color(0xFF67E8F9), "#67E8F9"),
+    FIGHTING("fighting", "Lucha", Color(0xFFC2410C), "#C2410C"),
+    POISON("poison", "Veneno", Color(0xFFA855F7), "#A855F7"),
+    GROUND("ground", "Tierra", Color(0xFFD97706), "#D97706"),
+    FLYING("flying", "Volador", Color(0xFF818CF8), "#818CF8"),
+    PSYCHIC("psychic", "Psíquico", PsychicViolet, "#EC4899"),
+    BUG("bug", "Bicho", Color(0xFF84CC16), "#84CC16"),
     ROCK("rock", "Roca", RockSlate, "#94A3B8"),
-    PSYCHIC("psychic", "Psíquico", PsychicViolet, "#8B5CF6"),
-    NORMAL("normal", "Normal", Color(0xFFA8A29E), "#A8A29E"),
-    DARK("dark", "Siniestro", DarkUmber, "#475569");
+    GHOST("ghost", "Fantasma", Color(0xFF6366F1), "#6366F1"),
+    DRAGON("dragon", "Dragón", Color(0xFF4F46E5), "#4F46E5"),
+    DARK("dark", "Siniestro", DarkUmber, "#475569"),
+    STEEL("steel", "Acero", Color(0xFF9CA3AF), "#9CA3AF"),
+    FAIRY("fairy", "Hada", Color(0xFFF472B6), "#F472B6");
 
     companion object {
         fun fromKey(raw: String?): ElementType =
@@ -37,11 +47,19 @@ enum class ElementType(val key: String, val label: String, val color: Color, val
     }
 }
 
-enum class MapTheme(val key: String, val label: String) {
-    EMERALD("emerald", "Pradera"),
-    FOREST("forest", "Bosque"),
-    CAVE("cave", "Cueva"),
-    TOWN("town", "Pueblo");
+enum class MapTheme(val key: String, val label: String, val previewHex: String) {
+    EMERALD("emerald", "Pradera", "#66C256"),
+    FOREST("forest", "Bosque", "#3E9C48"),
+    CAVE("cave", "Cueva", "#6B7785"),
+    TOWN("town", "Pueblo", "#72CA60"),
+    SNOW("snow", "Nieve", "#DCEEFB"),
+    DESERT("desert", "Desierto", "#E2B96E"),
+    VOLCANO("volcano", "Volcán", "#7A4236"),
+    BEACH("beach", "Playa", "#F2DCA0"),
+    SWAMP("swamp", "Pantano", "#4F6B4E"),
+    RUINS("ruins", "Ruinas", "#8A8174"),
+    NIGHT("night", "Noche", "#2C4246"),
+    CUSTOM("custom", "Personalizado", "#34D399");
 
     companion object {
         fun fromKey(raw: String?): MapTheme =
@@ -147,12 +165,18 @@ data class GameMap(
     val width: Int = 16,
     val height: Int = 12,
     val theme: String = MapTheme.EMERALD.key,
+    val customThemeName: String? = null,
+    val customGroundHex: String? = null,
     val tilesCsv: String = "",
     val portals: List<Portal> = emptyList(),
     val encounters: List<EncounterRule> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    fun displayThemeLabel(): String =
+        if (theme == MapTheme.CUSTOM.key && !customThemeName.isNullOrBlank()) customThemeName
+        else MapTheme.fromKey(theme).label
+
     fun tileArray(): IntArray {
         val total = width * height
         if (tilesCsv.isBlank()) return IntArray(total) { 0 }
@@ -168,7 +192,22 @@ data class GameMap(
     }
 
     companion object {
+        const val MIN_SIZE = 6
+        const val MAX_SIZE = 64
+
         fun encodeTiles(tiles: IntArray): String = tiles.joinToString(",")
+
+        fun resizeTiles(src: IntArray, srcW: Int, srcH: Int, dstW: Int, dstH: Int): IntArray {
+            val out = IntArray(dstW * dstH) { 0 }
+            val copyW = minOf(srcW, dstW)
+            val copyH = minOf(srcH, dstH)
+            for (y in 0 until copyH) {
+                for (x in 0 until copyW) {
+                    out[y * dstW + x] = src[y * srcW + x]
+                }
+            }
+            return out
+        }
     }
 }
 
@@ -178,13 +217,15 @@ data class MoveData(
     val name: String = "Placaje",
     val elementType: String = ElementType.NORMAL.key,
     val power: Int = 35,
-    val accuracy: Int = 95
+    val accuracy: Int = 95,
+    val pp: Int = 15
 ) {
     fun toMap(): Map<String, Any> = mapOf(
         "name" to name.take(28),
         "elementType" to elementType,
-        "power" to power.coerceIn(5, 180),
-        "accuracy" to accuracy.coerceIn(30, 100)
+        "power" to power.coerceIn(5, 250),
+        "accuracy" to accuracy.coerceIn(1, 100),
+        "pp" to pp.coerceIn(1, 99)
     )
 }
 

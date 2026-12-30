@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +37,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,22 +78,36 @@ private data class SpriteResourceLink(
 
 private val openSpriteResources = listOf(
     SpriteResourceLink(
-        title = "OpenGameArt.org",
-        subtitle = "Sprites RPG, personajes, criaturas y tilesets abiertos (CC0 / CC-BY)",
-        tag = "Gratis",
-        url = "https://opengameart.org/",
+        title = "itch.io — Monstruos Pixel Art",
+        subtitle = "Búsqueda directa de criaturas estilo RPG listas para descargar gratis",
+        tag = "Criaturas",
+        url = "https://itch.io/game-assets/tag-monster/tag-pixel-art/free",
         icon = Icons.Rounded.Public
     ),
     SpriteResourceLink(
-        title = "itch.io — Pixel Art Gratis",
-        subtitle = "Packs top-down, monstruos retro, árboles, casas e íconos",
-        tag = "Packs",
-        url = "https://itch.io/game-assets/free/tag-pixel-art",
+        title = "itch.io — Tilesets Top-Down",
+        subtitle = "Mapas retro, pueblos, cuevas, árboles y personajes que caminan",
+        tag = "Mapas",
+        url = "https://itch.io/game-assets/free/tag-top-down",
         icon = Icons.Rounded.Public
     ),
     SpriteResourceLink(
-        title = "Kenney Assets",
-        subtitle = "Gráficos 2D, tilesets y UI de dominio público (CC0 sin atribución)",
+        title = "OpenGameArt — Tilesets 2D RPG",
+        subtitle = "Búsqueda filtrada de baldosas de hierba, agua, casas y biomas (CC0/CC-BY)",
+        tag = "Tiles",
+        url = "https://opengameart.org/art-search?keys=rpg+tileset+2d",
+        icon = Icons.Rounded.Public
+    ),
+    SpriteResourceLink(
+        title = "OpenGameArt — Sprites de Monstruos",
+        subtitle = "Búsqueda filtrada de criaturas y batallas por turnos de uso libre",
+        tag = "Sprites",
+        url = "https://opengameart.org/art-search?keys=monster+sprite",
+        icon = Icons.Rounded.Public
+    ),
+    SpriteResourceLink(
+        title = "Kenney Assets (CC0)",
+        subtitle = "Gráficos 2D, tilesets y UI de dominio público sin atribución",
         tag = "CC0",
         url = "https://kenney.nl/assets",
         icon = Icons.Rounded.Public
@@ -131,6 +147,7 @@ fun GraphicsTab(
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var pendingSlot by remember { mutableStateOf<SpriteSlotSpec?>(null) }
+    var customUrl by remember { mutableStateOf("") }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -224,6 +241,54 @@ fun GraphicsTab(
                             }
                         }
                     )
+                }
+
+                item(key = "custom_url_card") {
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Abrir tu propio enlace (https://)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = customUrl,
+                                    onValueChange = { customUrl = it.trim().take(240) },
+                                    placeholder = { Text("https://tu-sitio-favorito.com") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = {
+                                        val cleaned = customUrl.trim()
+                                        if (cleaned.startsWith("https://")) {
+                                            try {
+                                                uriHandler.openUri(cleaned)
+                                            } catch (_: Exception) {
+                                                onNotify("No se pudo abrir ese enlace.")
+                                            }
+                                        } else {
+                                            onNotify("Usa un enlace seguro que empiece con https://")
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("open_custom_url_button")
+                                ) {
+                                    Icon(Icons.Rounded.OpenInNew, contentDescription = "Abrir enlace", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
                 }
 
                 item(key = "sec_player") {

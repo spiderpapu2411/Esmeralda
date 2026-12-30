@@ -183,14 +183,16 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                     screen = AppScreen.Player(current.project)
                 },
                 onEditMap = { map -> screen = AppScreen.MapEdit(current.project, map) },
-                onCreateMap = { name, theme: MapTheme ->
-                    val blank = IntArray(16 * 12) { 0 }
+                onCreateMap = { name, theme: MapTheme, customThemeName, customGroundHex, width, height ->
+                    val blank = IntArray(width * height) { 0 }
                     val newMap = GameMap(
                         projectId = current.project.id,
                         name = name,
-                        width = 16,
-                        height = 12,
+                        width = width,
+                        height = height,
                         theme = theme.key,
+                        customThemeName = customThemeName,
+                        customGroundHex = customGroundHex,
                         tilesCsv = GameMap.encodeTiles(blank)
                     )
                     studioVm.saveMap(newMap)
