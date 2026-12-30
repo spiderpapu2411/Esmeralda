@@ -209,7 +209,7 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                 onDeleteSave = { studioVm.deleteSaveSlot(it) },
                 onOpenAssetPixelEditor = { slot, currentBase64 ->
                     screen = AppScreen.PixelEdit(
-                        title = "${slot.label} (24×24)",
+                        title = slot.label,
                         initialBase64 = currentBase64,
                         returnTo = AppScreen.Hub(current.project),
                         onSave = { encoded ->
@@ -246,7 +246,7 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                 onBack = { screen = AppScreen.Hub(current.project) },
                 onOpenPixelEditor = { draft, isBack, currentBase64 ->
                     screen = AppScreen.PixelEdit(
-                        title = if (isBack) "Sprite espalda (24×24)" else "Sprite frontal (24×24)",
+                        title = if (isBack) "Sprite espalda" else "Sprite frontal",
                         initialBase64 = currentBase64,
                         returnTo = AppScreen.CreatureEdit(current.project, draft),
                         onSave = { encoded ->

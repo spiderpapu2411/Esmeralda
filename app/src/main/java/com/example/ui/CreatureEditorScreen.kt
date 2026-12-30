@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Button
@@ -57,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.engine.CreatureSpriteView
@@ -78,6 +80,7 @@ fun CreatureEditorScreen(
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
 
     var name by remember(initial.id) { mutableStateOf(initial.name) }
@@ -239,6 +242,27 @@ fun CreatureEditorScreen(
                                 onClick = { silhouetteId = id },
                                 label = { Text("#${id + 1}") }
                             )
+                        }
+                    }
+                    // Quick links to open-license sprite sites
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(onClick = { uriHandler.openUri("https://opengameart.org/") }) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("OpenGameArt")
+                        }
+                        OutlinedButton(onClick = { uriHandler.openUri("https://itch.io/game-assets/free/tag-pixel-art") }) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("itch.io")
+                        }
+                        OutlinedButton(onClick = { uriHandler.openUri("https://kenney.nl/assets") }) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Kenney")
                         }
                     }
                 }

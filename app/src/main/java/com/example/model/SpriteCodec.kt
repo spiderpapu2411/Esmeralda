@@ -20,8 +20,9 @@ import kotlin.math.abs
  * inside Firestore documents (< 120 KB limit) and remain crisp when scaled.
  */
 object SpriteCodec {
-    const val EDITOR_SIZE = 24
-    const val MAX_IMPORT_SIZE = 48
+    const val EDITOR_SIZE = 32
+    val EDITOR_SIZES = listOf(24, 32, 48, 64)
+    const val MAX_IMPORT_SIZE = 64
     const val MAX_BASE64_LENGTH = 115_000
 
     private val bitmapCache = LruCache<String, ImageBitmap>(64)
@@ -35,15 +36,51 @@ object SpriteCodec {
     fun encodeBitmapToBase64(bitmap: Bitmap): String {
         val stream = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-        val encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-        return if (encoded.length <= MAX_BASE64_LENGTH) {
-            encoded
-        } else {
-            val smaller = Bitmap.createScaledBitmap(bitmap, EDITOR_SIZE, EDITOR_SIZE, false)
+        var encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+        if (encoded.length <= MAX_BASE64_LENGTH) return encoded
+
+        // Gracefully step down dimensions only if a complex photo exceeds Firestore's doc limit
+        for (fallbackSize in listOf(48, 32, 24)) {
+            if (bitmap.width <= fallbackSize && bitmap.height <= fallbackSize) continue
+            val smaller = Bitmap.createScaledBitmap(bitmap, fallbackSize, fallbackSize, false)
             stream.reset()
             smaller.compress(Bitmap.CompressFormat.PNG, 100, stream)
-            Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+            encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+            if (encoded.length <= MAX_BASE64_LENGTH) return encoded
         }
+        return encoded
+    }
+
+    fun detectSpriteSize(base64: String?): Int {
+        if (base64.isNullOrBlank()) return EDITOR_SIZE
+        return try {
+            val bytes = Base64.decode(base64, Base64.DEFAULT)
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            val side = maxOf(opts.outWidth, opts.outHeight)
+            when {
+                side <= 0 -> EDITOR_SIZE
+                side <= 24 -> 24
+                side <= 32 -> 32
+                side <= 48 -> 48
+                else -> 64
+            }
+        } catch (_: Exception) {
+            EDITOR_SIZE
+        }
+    }
+
+    fun resamplePixels(src: IntArray, srcSize: Int, dstSize: Int): IntArray {
+        if (srcSize == dstSize) return src.copyOf()
+        val dst = IntArray(dstSize * dstSize)
+        for (y in 0 until dstSize) {
+            val sy = (y * srcSize) / dstSize
+            for (x in 0 until dstSize) {
+                val sx = (x * srcSize) / dstSize
+                dst[y * dstSize + x] = src[sy * srcSize + sx]
+            }
+        }
+        return dst
     }
 
     fun decodeBase64ToImageBitmap(base64: String?): ImageBitmap? {
@@ -196,12 +233,20 @@ object SpriteCodec {
     }
 
     val pixelPalette: List<Color> = listOf(
-        Color(0xFF141816), Color(0xFF334155), Color(0xFF64748B), Color(0xFFE2E8F0),
-        Color(0xFFFFFFFF), Color(0xFF064E3B), Color(0xFF10B981), Color(0xFF6EE7B7),
-        Color(0xFF84CC16), Color(0xFFFACC15), Color(0xFFF59E0B), Color(0xFFEA580C),
-        Color(0xFFEF4444), Color(0xFF991B1B), Color(0xFFF472B6), Color(0xFFA855F7),
-        Color(0xFF6366F1), Color(0xFF3B82F6), Color(0xFF38BDF8), Color(0xFF0F766E),
-        Color(0xFF78350F), Color(0xFFB45309), Color(0xFFD6B48E), Color(0xFFFDE68A)
+        // Outlines & Neutrals
+        Color(0xFF141816), Color(0xFF28342E), Color(0xFF475569), Color(0xFF64748B),
+        Color(0xFF94A3B8), Color(0xFFCBD5E1), Color(0xFFF1F5F9), Color(0xFFFFFFFF),
+        // Emerald & Greens
+        Color(0xFF064E3B), Color(0xFF0F766E), Color(0xFF14522E), Color(0xFF1E7438),
+        Color(0xFF10B981), Color(0xFF34A848), Color(0xFF6EE7B7), Color(0xFF92EA78),
+        // Warm Fire, Gold & Skin
+        Color(0xFF7F1D1D), Color(0xFFB91C1C), Color(0xFFEF4444), Color(0xFFFB7185),
+        Color(0xFFEA580C), Color(0xFFF59E0B), Color(0xFFFACC15), Color(0xFFFEF08A),
+        // Water, Sky & Violet
+        Color(0xFF1E3A8A), Color(0xFF2563EB), Color(0xFF3B82F6), Color(0xFF58B8F2),
+        Color(0xFFBAE6FD), Color(0xFF6D28D9), Color(0xFFA855F7), Color(0xFFF472B6),
+        // Earth, Wood & Skin Tones
+        Color(0xFF3E2412), Color(0xFF784421), Color(0xFFCBB076), Color(0xFFFBD4A8)
     )
 
     fun colorToArgb(color: Color): Int = color.toArgb()

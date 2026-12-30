@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +24,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -43,7 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +66,59 @@ import com.example.model.TileType
 import com.example.model.UiState
 import kotlinx.coroutines.launch
 
+private data class SpriteResourceLink(
+    val title: String,
+    val subtitle: String,
+    val tag: String,
+    val url: String,
+    val icon: ImageVector
+)
+
+private val openSpriteResources = listOf(
+    SpriteResourceLink(
+        title = "OpenGameArt.org",
+        subtitle = "Sprites RPG, personajes, criaturas y tilesets abiertos (CC0 / CC-BY)",
+        tag = "Gratis",
+        url = "https://opengameart.org/",
+        icon = Icons.Rounded.Public
+    ),
+    SpriteResourceLink(
+        title = "itch.io — Pixel Art Gratis",
+        subtitle = "Packs top-down, monstruos retro, árboles, casas e íconos",
+        tag = "Packs",
+        url = "https://itch.io/game-assets/free/tag-pixel-art",
+        icon = Icons.Rounded.Public
+    ),
+    SpriteResourceLink(
+        title = "Kenney Assets",
+        subtitle = "Gráficos 2D, tilesets y UI de dominio público (CC0 sin atribución)",
+        tag = "CC0",
+        url = "https://kenney.nl/assets",
+        icon = Icons.Rounded.Public
+    ),
+    SpriteResourceLink(
+        title = "Lospec Palettes",
+        subtitle = "Paletas retro 16-bit y tonos esmeralda para inspirar tus dibujos",
+        tag = "Paletas",
+        url = "https://lospec.com/palette-list",
+        icon = Icons.Rounded.Palette
+    ),
+    SpriteResourceLink(
+        title = "Piskel",
+        subtitle = "Editor pixel art gratuito en navegador para exportar PNG",
+        tag = "Editor",
+        url = "https://www.piskelapp.com/",
+        icon = Icons.Rounded.Brush
+    ),
+    SpriteResourceLink(
+        title = "Pixilart",
+        subtitle = "Crea sprites en lienzos grandes desde el navegador y baja PNG",
+        tag = "Editor",
+        url = "https://www.pixilart.com/draw",
+        icon = Icons.Rounded.Brush
+    )
+)
+
 @Composable
 fun GraphicsTab(
     assetsState: UiState<List<SpriteAsset>>,
@@ -69,6 +128,7 @@ fun GraphicsTab(
     onNotify: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var pendingSlot by remember { mutableStateOf<SpriteSlotSpec?>(null) }
 
@@ -80,7 +140,7 @@ fun GraphicsTab(
         if (uri != null && slot != null) {
             scope.launch {
                 val stripBg = slot.category != SpriteAssetSlots.CATEGORY_TILE
-                val targetSize = if (slot.category == SpriteAssetSlots.CATEGORY_TILE) 32 else 36
+                val targetSize = if (slot.category == SpriteAssetSlots.CATEGORY_TILE) 48 else 64
                 val result = SpriteCodec.importFromUri(
                     context = context,
                     uri = uri,
@@ -127,17 +187,43 @@ fun GraphicsTab(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "Sprites y tiles editables",
+                                text = "Sprites y tiles editables (hasta 64×64)",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "Personaliza cada árbol, pasto, agua, protagonista o entrenador pintando en 24×24 o subiendo una imagen de tu galería. ($customCount personalizados)",
+                                text = "Pinta con lienzos de 24×24 hasta 64×64 con zoom, o importa PNGs desde tu galería. ($customCount personalizados)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
                             )
                         }
                     }
+                }
+
+                item(key = "sec_resources") {
+                    SectionLabel("Bancos de sprites y herramientas")
+                }
+
+                item(key = "resources_intro") {
+                    Text(
+                        text = "Por derechos de autor la app no incluye sprites comerciales. Descarga gráficos libres o crea los tuyos aquí, y luego impórtalos con el botón Galería:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 2.dp)
+                    )
+                }
+
+                items(openSpriteResources, key = { it.url }) { resource ->
+                    ResourceLinkRow(
+                        item = resource,
+                        onOpen = {
+                            try {
+                                uriHandler.openUri(resource.url)
+                            } catch (_: Exception) {
+                                onNotify("No se pudo abrir el enlace.")
+                            }
+                        }
+                    )
                 }
 
                 item(key = "sec_player") {
@@ -207,8 +293,87 @@ private fun SectionLabel(text: String) {
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 2.dp)
+        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp, start = 2.dp)
     )
+}
+
+@Composable
+private fun ResourceLinkRow(
+    item: SpriteResourceLink,
+    onOpen: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onOpen)
+            .testTag("resource_link_${item.title.lowercase().replace(" ", "_")}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = item.icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = item.tag,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = item.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.OpenInNew,
+                contentDescription = "Abrir ${item.title}",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .size(20.dp)
+            )
+        }
+    }
 }
 
 @Composable

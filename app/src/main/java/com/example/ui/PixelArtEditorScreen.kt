@@ -35,6 +35,9 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.FormatColorFill
 import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -47,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,16 +59,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.SpriteCodec
 import java.util.ArrayDeque
 
-private enum class PixelTool { BRUSH, ERASER, FILL, PICKER }
+private enum class PixelTool { BRUSH, ERASER, FILL, PICKER, PAN }
+
+private data class PixelSnapshot(val size: Int, val pixels: IntArray)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,33 +86,48 @@ fun PixelArtEditorScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    val gridSize = SpriteCodec.EDITOR_SIZE
-    val pixels = remember(initialBase64) {
-        mutableStateListOf<Int>().apply {
-            addAll(SpriteCodec.decodeBase64ToPixels(initialBase64, gridSize).toList())
-        }
+    var gridSize by remember(initialBase64) {
+        mutableIntStateOf(SpriteCodec.detectSpriteSize(initialBase64))
     }
-    val undoStack = remember { mutableStateListOf<List<Int>>() }
+    var pixels by remember(initialBase64) {
+        mutableStateOf(SpriteCodec.decodeBase64ToPixels(initialBase64, gridSize))
+    }
+    val undoStack = remember { mutableStateListOf<PixelSnapshot>() }
     var activeTool by remember { mutableStateOf(PixelTool.BRUSH) }
-    var selectedColor by remember { mutableStateOf(SpriteCodec.pixelPalette[6]) }
-    var mirrorX by remember { mutableStateOf(true) }
+    var selectedColor by remember { mutableStateOf(SpriteCodec.pixelPalette[12]) }
+    var mirrorX by remember { mutableStateOf(false) }
     var showGrid by remember { mutableStateOf(true) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var panX by remember { mutableFloatStateOf(0f) }
+    var panY by remember { mutableFloatStateOf(0f) }
     var revision by remember { mutableIntStateOf(0) }
 
     fun pushUndo() {
         if (undoStack.size >= 20) undoStack.removeAt(0)
-        undoStack.add(pixels.toList())
+        undoStack.add(PixelSnapshot(gridSize, pixels.copyOf()))
+    }
+
+    fun resizeCanvas(newSize: Int) {
+        if (newSize == gridSize) return
+        pushUndo()
+        pixels = SpriteCodec.resamplePixels(pixels, gridSize, newSize)
+        gridSize = newSize
+        zoom = 1f
+        panX = 0f
+        panY = 0f
+        revision++
     }
 
     fun floodFill(startX: Int, startY: Int, newColor: Int) {
-        val target = pixels[startY * gridSize + startX]
+        val currentSize = gridSize
+        val target = pixels[startY * currentSize + startX]
         if (target == newColor) return
         val queue = ArrayDeque<Pair<Int, Int>>()
         queue.add(startX to startY)
         while (queue.isNotEmpty()) {
             val (x, y) = queue.removeFirst()
-            if (x !in 0 until gridSize || y !in 0 until gridSize) continue
-            val idx = y * gridSize + x
+            if (x !in 0 until currentSize || y !in 0 until currentSize) continue
+            val idx = y * currentSize + x
             if (pixels[idx] != target) continue
             pixels[idx] = newColor
             queue.add((x + 1) to y)
@@ -113,23 +138,24 @@ fun PixelArtEditorScreen(
     }
 
     fun paintAt(x: Int, y: Int, isTap: Boolean) {
-        if (x !in 0 until gridSize || y !in 0 until gridSize) return
-        val idx = y * gridSize + x
+        val currentSize = gridSize
+        if (x !in 0 until currentSize || y !in 0 until currentSize) return
+        val idx = y * currentSize + x
         when (activeTool) {
             PixelTool.BRUSH -> {
                 val argb = SpriteCodec.colorToArgb(selectedColor)
                 pixels[idx] = argb
                 if (mirrorX) {
-                    val mx = (gridSize - 1) - x
-                    pixels[y * gridSize + mx] = argb
+                    val mx = (currentSize - 1) - x
+                    pixels[y * currentSize + mx] = argb
                 }
                 revision++
             }
             PixelTool.ERASER -> {
                 pixels[idx] = AndroidColor.TRANSPARENT
                 if (mirrorX) {
-                    val mx = (gridSize - 1) - x
-                    pixels[y * gridSize + mx] = AndroidColor.TRANSPARENT
+                    val mx = (currentSize - 1) - x
+                    pixels[y * currentSize + mx] = AndroidColor.TRANSPARENT
                 }
                 revision++
             }
@@ -144,6 +170,7 @@ fun PixelArtEditorScreen(
                     activeTool = PixelTool.BRUSH
                 }
             }
+            PixelTool.PAN -> Unit
         }
     }
 
@@ -155,14 +182,28 @@ fun PixelArtEditorScreen(
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Cancelar")
                     }
                 },
-                title = { Text(title, style = MaterialTheme.typography.titleMedium) },
+                title = {
+                    Column {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${gridSize}×${gridSize} px · Zoom ${zoom.toInt()}×",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
                 actions = {
                     IconButton(
                         onClick = {
                             if (undoStack.isNotEmpty()) {
                                 val prev = undoStack.removeAt(undoStack.lastIndex)
-                                pixels.clear()
-                                pixels.addAll(prev)
+                                gridSize = prev.size
+                                pixels = prev.pixels
                                 revision++
                             }
                         },
@@ -172,14 +213,14 @@ fun PixelArtEditorScreen(
                     }
                     IconButton(onClick = {
                         pushUndo()
-                        for (i in pixels.indices) pixels[i] = AndroidColor.TRANSPARENT
+                        pixels = IntArray(gridSize * gridSize) { AndroidColor.TRANSPARENT }
                         revision++
                     }) {
                         Icon(Icons.Rounded.DeleteSweep, contentDescription = "Limpiar lienzo")
                     }
                     Button(
                         onClick = {
-                            val b64 = SpriteCodec.encodePixelsToBase64(pixels.toIntArray(), gridSize)
+                            val b64 = SpriteCodec.encodePixelsToBase64(pixels, gridSize)
                             onSaveBase64(b64)
                         },
                         modifier = Modifier
@@ -198,11 +239,54 @@ fun PixelArtEditorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Tool strip
+            // Canvas resolution selector + Zoom controls
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SpriteCodec.EDITOR_SIZES.forEach { sizeOption ->
+                    FilterChip(
+                        selected = gridSize == sizeOption,
+                        onClick = { resizeCanvas(sizeOption) },
+                        label = {
+                            Text(
+                                text = "${sizeOption}×${sizeOption}",
+                                fontWeight = if (gridSize == sizeOption) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        modifier = Modifier.testTag("pixel_size_$sizeOption")
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                IconButton(
+                    onClick = {
+                        zoom = (zoom - 1f).coerceAtLeast(1f)
+                        if (zoom == 1f) {
+                            panX = 0f
+                            panY = 0f
+                            if (activeTool == PixelTool.PAN) activeTool = PixelTool.BRUSH
+                        }
+                    },
+                    enabled = zoom > 1f
+                ) {
+                    Icon(Icons.Rounded.ZoomOut, contentDescription = "Alejar")
+                }
+                IconButton(
+                    onClick = { zoom = (zoom + 1f).coerceAtMost(4f) },
+                    enabled = zoom < 4f
+                ) {
+                    Icon(Icons.Rounded.ZoomIn, contentDescription = "Acercar")
+                }
+            }
+
+            // Drawing Tool strip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -233,6 +317,14 @@ fun PixelArtEditorScreen(
                     leadingIcon = { Icon(Icons.Rounded.Colorize, null, Modifier.size(16.dp)) },
                     label = { Text("Gotero") }
                 )
+                if (zoom > 1f) {
+                    FilterChip(
+                        selected = activeTool == PixelTool.PAN,
+                        onClick = { activeTool = PixelTool.PAN },
+                        leadingIcon = { Icon(Icons.Rounded.OpenWith, null, Modifier.size(16.dp)) },
+                        label = { Text("Mover") }
+                    )
+                }
                 FilterChip(
                     selected = mirrorX,
                     onClick = { mirrorX = !mirrorX },
@@ -247,70 +339,87 @@ fun PixelArtEditorScreen(
                 )
             }
 
-            // 24x24 Canvas
+            // Zoomable Pixel Art Canvas (up to 64x64)
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clipToBounds()
+                    .border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                    .background(Color(0xFF141C18)),
                 contentAlignment = Alignment.Center
             ) {
                 val side = minOf(maxWidth, maxHeight)
                 Canvas(
                     modifier = Modifier
                         .size(side)
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                        .pointerInput(activeTool, selectedColor, mirrorX) {
+                        .graphicsLayer {
+                            scaleX = zoom
+                            scaleY = zoom
+                            val maxShift = (size.width * (zoom - 1f)) / 2f
+                            translationX = panX.coerceIn(-maxShift, maxShift)
+                            translationY = panY.coerceIn(-maxShift, maxShift)
+                        }
+                        .pointerInput(activeTool, selectedColor, mirrorX, gridSize, zoom) {
                             detectTapGestures { offset ->
+                                if (activeTool == PixelTool.PAN) return@detectTapGestures
                                 if (activeTool != PixelTool.PICKER) pushUndo()
                                 val x = (offset.x / (size.width / gridSize.toFloat())).toInt()
                                 val y = (offset.y / (size.height / gridSize.toFloat())).toInt()
                                 paintAt(x, y, isTap = true)
                             }
                         }
-                        .pointerInput(activeTool, selectedColor, mirrorX) {
+                        .pointerInput(activeTool, selectedColor, mirrorX, gridSize, zoom) {
                             detectDragGestures(
                                 onDragStart = {
                                     if (activeTool == PixelTool.BRUSH || activeTool == PixelTool.ERASER) pushUndo()
                                 },
-                                onDrag = { change, _ ->
+                                onDrag = { change, dragAmount ->
                                     change.consume()
-                                    val x = (change.position.x / (size.width / gridSize.toFloat())).toInt()
-                                    val y = (change.position.y / (size.height / gridSize.toFloat())).toInt()
-                                    paintAt(x, y, isTap = false)
+                                    if (activeTool == PixelTool.PAN) {
+                                        val maxShift = (size.width * (zoom - 1f)) / 2f
+                                        panX = (panX + dragAmount.x * zoom).coerceIn(-maxShift, maxShift)
+                                        panY = (panY + dragAmount.y * zoom).coerceIn(-maxShift, maxShift)
+                                    } else {
+                                        val x = (change.position.x / (size.width / gridSize.toFloat())).toInt()
+                                        val y = (change.position.y / (size.height / gridSize.toFloat())).toInt()
+                                        paintAt(x, y, isTap = false)
+                                    }
                                 }
                             )
                         }
                 ) {
-                    // Observe revision for snappy redraws
                     @Suppress("UNUSED_EXPRESSION")
                     revision
-                    val cell = size.width / gridSize
-                    for (y in 0 until gridSize) {
-                        for (x in 0 until gridSize) {
+                    val currentSize = gridSize
+                    val cell = size.width / currentSize
+                    for (y in 0 until currentSize) {
+                        for (x in 0 until currentSize) {
                             val checker = if ((x + y) % 2 == 0) Color(0xFF1F2A25) else Color(0xFF283730)
                             drawRect(checker, Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
-                            val argb = pixels[y * gridSize + x]
+                            val argb = pixels[y * currentSize + x]
                             if (AndroidColor.alpha(argb) > 0) {
                                 drawRect(Color(argb), Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
                             }
                         }
                     }
-                    if (showGrid) {
-                        val gridColor = Color.White.copy(alpha = 0.08f)
-                        for (i in 1 until gridSize) {
+                    // Hide ultra-dense gridlines only when zoomed out at 64x64 so colors remain clear
+                    if (showGrid && (currentSize <= 48 || zoom >= 2f)) {
+                        val gridColor = Color.White.copy(alpha = if (currentSize >= 48) 0.06f else 0.10f)
+                        for (i in 1 until currentSize) {
                             drawLine(gridColor, Offset(i * cell, 0f), Offset(i * cell, size.height), strokeWidth = 1f)
                             drawLine(gridColor, Offset(0f, i * cell), Offset(size.width, i * cell), strokeWidth = 1f)
                         }
                     }
                     if (mirrorX) {
                         val mid = size.width / 2f
-                        drawLine(Color(0xFF10B981).copy(alpha = 0.5f), Offset(mid, 0f), Offset(mid, size.height), strokeWidth = 2f)
+                        drawLine(Color(0xFF10B981).copy(alpha = 0.6f), Offset(mid, 0f), Offset(mid, size.height), strokeWidth = 2f)
                     }
                 }
             }
 
-            // Live mini preview + Palette
+            // Live mini preview + 36-color Palette
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -321,19 +430,20 @@ fun PixelArtEditorScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Crisp live preview
                     Canvas(
                         modifier = Modifier
                             .size(56.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
                     ) {
                         @Suppress("UNUSED_EXPRESSION")
                         revision
-                        val c = size.width / gridSize
-                        for (y in 0 until gridSize) {
-                            for (x in 0 until gridSize) {
-                                val argb = pixels[y * gridSize + x]
+                        val currentSize = gridSize
+                        val c = size.width / currentSize
+                        for (y in 0 until currentSize) {
+                            for (x in 0 until currentSize) {
+                                val argb = pixels[y * currentSize + x]
                                 if (AndroidColor.alpha(argb) > 0) {
                                     drawRect(Color(argb), Offset(x * c, y * c), Size(c + 0.5f, c + 0.5f))
                                 }
@@ -341,7 +451,6 @@ fun PixelArtEditorScreen(
                         }
                     }
 
-                    // 24-color palette
                     Row(
                         modifier = Modifier
                             .weight(1f)
@@ -369,7 +478,7 @@ fun PixelArtEditorScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
         }
     }
 }
