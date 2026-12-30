@@ -117,7 +117,7 @@
         "projectId": { "type": "string" },
         "category": { "type": "string", "enum": ["tile", "player", "npc", "custom_tile", "anim"] },
         "label": { "type": "string" },
-        "spriteBase64": { "type": "string", "description": "Sprite PNG compacto en Base64 (máx. 120 KB)." },
+        "spriteBase64": { "type": "string", "description": "Sprite PNG/WebP en Base64 (máx. 750 KB)." },
         "walkable": { "type": "boolean", "description": "Solo para custom_tile: si el jugador puede caminar encima." },
         "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }

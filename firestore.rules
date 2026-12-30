@@ -41,9 +41,9 @@ service cloud.firestore {
         data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10 &&
         (!('playerName' in data) || (data.playerName is string && data.playerName.size() <= 40)) &&
         (!('playerStyleId' in data) || (data.playerStyleId is int && data.playerStyleId >= 0 && data.playerStyleId <= 5)) &&
-        (!('playerSpriteDownBase64' in data) || data.playerSpriteDownBase64 == null || (data.playerSpriteDownBase64 is string && data.playerSpriteDownBase64.size() <= 120000)) &&
-        (!('playerSpriteUpBase64' in data) || data.playerSpriteUpBase64 == null || (data.playerSpriteUpBase64 is string && data.playerSpriteUpBase64.size() <= 120000)) &&
-        (!('playerSpriteSideBase64' in data) || data.playerSpriteSideBase64 == null || (data.playerSpriteSideBase64 is string && data.playerSpriteSideBase64.size() <= 120000)) &&
+        (!('playerSpriteDownBase64' in data) || data.playerSpriteDownBase64 == null || (data.playerSpriteDownBase64 is string && data.playerSpriteDownBase64.size() <= 230000)) &&
+        (!('playerSpriteUpBase64' in data) || data.playerSpriteUpBase64 == null || (data.playerSpriteUpBase64 is string && data.playerSpriteUpBase64.size() <= 230000)) &&
+        (!('playerSpriteSideBase64' in data) || data.playerSpriteSideBase64 == null || (data.playerSpriteSideBase64 is string && data.playerSpriteSideBase64.size() <= 230000)) &&
         (!('transitionStyle' in data) || (data.transitionStyle is string && data.transitionStyle in ['classic', 'fade', 'wipe', 'sunflash'])) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
@@ -78,10 +78,10 @@ service cloud.firestore {
         data.speed is int && data.speed >= 5 && data.speed <= 200 &&
         data.moves is list && data.moves.size() >= 1 && data.moves.size() <= 4 &&
         data.moves[0] is map &&
-        (!('frontSpriteBase64' in data) || data.frontSpriteBase64 == null || (data.frontSpriteBase64 is string && data.frontSpriteBase64.size() <= 120000)) &&
-        (!('backSpriteBase64' in data) || data.backSpriteBase64 == null || (data.backSpriteBase64 is string && data.backSpriteBase64.size() <= 120000)) &&
-        (!('followSpriteBase64' in data) || data.followSpriteBase64 == null || (data.followSpriteBase64 is string && data.followSpriteBase64.size() <= 120000)) &&
-        (!('followWalkSpriteBase64' in data) || data.followWalkSpriteBase64 == null || (data.followWalkSpriteBase64 is string && data.followWalkSpriteBase64.size() <= 120000)) &&
+        (!('frontSpriteBase64' in data) || data.frontSpriteBase64 == null || (data.frontSpriteBase64 is string && data.frontSpriteBase64.size() <= 230000)) &&
+        (!('backSpriteBase64' in data) || data.backSpriteBase64 == null || (data.backSpriteBase64 is string && data.backSpriteBase64.size() <= 230000)) &&
+        (!('followSpriteBase64' in data) || data.followSpriteBase64 == null || (data.followSpriteBase64 is string && data.followSpriteBase64.size() <= 230000)) &&
+        (!('followWalkSpriteBase64' in data) || data.followWalkSpriteBase64 == null || (data.followWalkSpriteBase64 is string && data.followWalkSpriteBase64.size() <= 230000)) &&
         data.silhouetteId is int && data.silhouetteId >= 0 && data.silhouetteId <= 7 &&
         data.accentColorHex is string && data.accentColorHex.matches('^#[0-9A-Fa-f]{6}$') &&
         isValidTimestamp(data.createdAt) &&
@@ -131,7 +131,7 @@ service cloud.firestore {
         data.projectId == projectId &&
         data.category is string && data.category in ['tile', 'player', 'npc', 'custom_tile', 'anim'] &&
         data.label is string && data.label.size() >= 1 && data.label.size() <= 40 &&
-        data.spriteBase64 is string && data.spriteBase64.size() >= 1 && data.spriteBase64.size() <= 120000 &&
+        data.spriteBase64 is string && data.spriteBase64.size() >= 1 && data.spriteBase64.size() <= 750000 &&
         (!('walkable' in data) || data.walkable == null || data.walkable is bool) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);

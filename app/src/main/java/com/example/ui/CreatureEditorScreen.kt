@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Save
@@ -71,6 +72,7 @@ import com.example.engine.CreatureSpriteView
 import com.example.model.Creature
 import com.example.model.ElementType
 import com.example.model.MoveData
+import com.example.model.SmartBgSession
 import com.example.model.SpriteCodec
 import kotlinx.coroutines.launch
 
@@ -100,7 +102,7 @@ fun CreatureEditorScreen(
     var backBase64 by remember(initial.id, initial.backSpriteBase64) { mutableStateOf(initial.backSpriteBase64) }
     var followBase64 by remember(initial.id, initial.followSpriteBase64) { mutableStateOf(initial.followSpriteBase64) }
     var followWalkBase64 by remember(initial.id, initial.followWalkSpriteBase64) { mutableStateOf(initial.followWalkSpriteBase64) }
-    var bgTolerance by remember { mutableIntStateOf(46) }
+    var activeBgSession by remember { mutableStateOf<Triple<String, String, SmartBgSession>?>(null) }
     val moves = remember(initial.id) {
         mutableStateListOf<MoveData>().apply {
             addAll(initial.moves.ifEmpty { listOf(MoveData("Placaje", ElementType.NORMAL.key, 35, 100)) })
@@ -110,48 +112,54 @@ fun CreatureEditorScreen(
     var pickingSlotKey by remember { mutableStateOf("front") }
     var pickingTypeForMoveIdx by remember { mutableStateOf<Int?>(null) }
 
-    // Zero-permission Android Photo Picker with smart border background analysis & removal
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val res = SpriteCodec.importFromUri(
-                    context = context,
-                    uri = uri,
-                    targetSize = SpriteCodec.MAX_IMPORT_SIZE,
-                    removeSolidBg = true,
-                    bgTolerance = bgTolerance
-                )
-                res.onSuccess { encoded ->
-                    when (pickingSlotKey) {
-                        "back" -> backBase64 = encoded
-                        "follow" -> followBase64 = encoded
-                        "follow_walk" -> followWalkBase64 = encoded
-                        else -> frontBase64 = encoded
-                    }
-                    onNotify("Imagen analizada, sin fondo y centrada.")
-                }.onFailure {
-                    onNotify("No se pudo importar esa imagen.")
-                }
-            }
+    fun slotLabelFor(slotKey: String): String = when (slotKey) {
+        "back" -> "Sprite de espalda"
+        "follow" -> "Seguir 1 (mapa)"
+        "follow_walk" -> "Seguir 2 (paso)"
+        else -> "Sprite frontal"
+    }
+
+    fun applySlotBase64(slotKey: String, encoded: String) {
+        when (slotKey) {
+            "back" -> backBase64 = encoded
+            "follow" -> followBase64 = encoded
+            "follow_walk" -> followWalkBase64 = encoded
+            else -> frontBase64 = encoded
         }
     }
+
+    fun handlePickedUri(uri: android.net.Uri?) {
+        if (uri == null) return
+        val slotKey = pickingSlotKey
+        scope.launch {
+            SpriteCodec.createBgSessionFromUri(context, uri, SpriteCodec.MAX_IMPORT_CANVAS)
+                .onSuccess { session ->
+                    activeBgSession = Triple(slotKey, slotLabelFor(slotKey), session)
+                }
+                .onFailure { err ->
+                    onNotify(err.localizedMessage ?: "No se pudo abrir esa imagen.")
+                }
+        }
+    }
+
+    // Zero-permission Android Photo Picker (Gallery)
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri -> handlePickedUri(uri) }
+
+    // Zero-permission Storage Access Framework picker (Device Files / Downloads / Drive)
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> handlePickedUri(uri) }
 
     fun cleanExisting(slotKey: String, currentB64: String?) {
         if (currentB64.isNullOrBlank()) return
         scope.launch {
-            SpriteCodec.removeBackgroundFromBase64(currentB64, SpriteCodec.MAX_IMPORT_SIZE, bgTolerance)
-                .onSuccess { cleaned ->
-                    when (slotKey) {
-                        "back" -> backBase64 = cleaned
-                        "follow" -> followBase64 = cleaned
-                        "follow_walk" -> followWalkBase64 = cleaned
-                        else -> frontBase64 = cleaned
-                    }
-                    onNotify("Fondo analizado y quitado.")
+            SpriteCodec.createBgSessionFromBase64(currentB64, SpriteCodec.MAX_IMPORT_CANVAS)
+                .onSuccess { session ->
+                    activeBgSession = Triple(slotKey, "Ajustar fondo — ${slotLabelFor(slotKey)}", session)
                 }
-                .onFailure { onNotify("No se pudo limpiar el fondo.") }
+                .onFailure { onNotify("No se pudo abrir el editor de fondo.") }
         }
     }
 
@@ -233,25 +241,10 @@ fun CreatureEditorScreen(
                 ) {
                     Text("Sprites de combate", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Al importar desde la galería se analiza el borde y se quita el fondo automáticamente (también puedes usar 'Quitar fondo').",
+                        "Importa desde Galería o Archivos del celular: antes de guardar verás la vista previa para proteger partes del cuerpo y elegir la resolución (hasta Original / 512 px).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
-                    ) {
-                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("Sensibilidad:", style = MaterialTheme.typography.labelSmall)
-                        listOf(28 to "Suave", 46 to "Media", 68 to "Fuerte").forEach { (tol, label) ->
-                            FilterChip(
-                                selected = bgTolerance == tol,
-                                onClick = { bgTolerance = tol },
-                                label = { Text(label, style = MaterialTheme.typography.labelSmall) }
-                            )
-                        }
-                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -265,6 +258,10 @@ fun CreatureEditorScreen(
                             onGallery = {
                                 pickingSlotKey = "front"
                                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            onFiles = {
+                                pickingSlotKey = "front"
+                                filePicker.launch(arrayOf("image/*"))
                             },
                             onDraw = {
                                 onOpenPixelEditor(previewCreature, "front", frontBase64)
@@ -282,6 +279,10 @@ fun CreatureEditorScreen(
                             onGallery = {
                                 pickingSlotKey = "back"
                                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            onFiles = {
+                                pickingSlotKey = "back"
+                                filePicker.launch(arrayOf("image/*"))
                             },
                             onDraw = {
                                 onOpenPixelEditor(previewCreature, "back", backBase64 ?: frontBase64)
@@ -358,6 +359,10 @@ fun CreatureEditorScreen(
                                 pickingSlotKey = "follow"
                                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             },
+                            onFiles = {
+                                pickingSlotKey = "follow"
+                                filePicker.launch(arrayOf("image/*"))
+                            },
                             onDraw = {
                                 onOpenPixelEditor(previewCreature, "follow", followBase64 ?: frontBase64)
                             },
@@ -374,6 +379,10 @@ fun CreatureEditorScreen(
                             onGallery = {
                                 pickingSlotKey = "follow_walk"
                                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            onFiles = {
+                                pickingSlotKey = "follow_walk"
+                                filePicker.launch(arrayOf("image/*"))
                             },
                             onDraw = {
                                 onOpenPixelEditor(previewCreature, "follow_walk", followWalkBase64 ?: followBase64 ?: frontBase64)
@@ -599,6 +608,22 @@ fun CreatureEditorScreen(
             )
         }
     }
+
+    activeBgSession?.let { (slotKey, dialogTitle, session) ->
+        ImageImportDialog(
+            title = dialogTitle,
+            session = session,
+            defaultAutoRemoveBg = true,
+            defaultTargetSize = 0, // Keep original resolution by default!
+            maxBase64Length = SpriteCodec.MAX_CREATURE_BASE64_LENGTH,
+            onDismiss = { activeBgSession = null },
+            onConfirm = { encoded, w, h ->
+                applySlotBase64(slotKey, encoded)
+                activeBgSession = null
+                onNotify("Sprite guardado (${w}×${h} px).")
+            }
+        )
+    }
 }
 
 @Composable
@@ -609,6 +634,7 @@ private fun SpriteSlotCard(
     preferBack: Boolean,
     hasArt: Boolean,
     onGallery: () -> Unit,
+    onFiles: () -> Unit,
     onDraw: () -> Unit,
     onCleanBg: () -> Unit,
     onClear: () -> Unit,
@@ -666,6 +692,15 @@ private fun SpriteSlotCard(
             Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
             Text("Galería", style = MaterialTheme.typography.labelSmall)
+        }
+        OutlinedButton(
+            onClick = onFiles,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Archivos", style = MaterialTheme.typography.labelSmall)
         }
         if (hasArt) {
             Row(

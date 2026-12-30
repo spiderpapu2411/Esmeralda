@@ -54,6 +54,7 @@ private sealed interface AppScreen {
     data class PixelEdit(
         val title: String,
         val initialBase64: String?,
+        val maxBase64Length: Int,
         val returnTo: AppScreen,
         val onSave: (String) -> Unit
     ) : AppScreen
@@ -235,6 +236,7 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                     screen = AppScreen.PixelEdit(
                         title = slot.label,
                         initialBase64 = currentBase64,
+                        maxBase64Length = com.example.model.SpriteCodec.MAX_ASSET_BASE64_LENGTH,
                         returnTo = AppScreen.Hub(current.project),
                         onSave = { encoded ->
                             studioVm.saveAsset(
@@ -285,6 +287,7 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                     screen = AppScreen.PixelEdit(
                         title = slotTitle,
                         initialBase64 = currentBase64,
+                        maxBase64Length = com.example.model.SpriteCodec.MAX_CREATURE_BASE64_LENGTH,
                         returnTo = AppScreen.CreatureEdit(current.project, draft),
                         onSave = { encoded ->
                             val updated = when (slotKey) {
@@ -308,6 +311,7 @@ private fun AuthenticatedStudio(uid: String, email: String) {
             is AppScreen.PixelEdit -> PixelArtEditorScreen(
                 title = current.title,
                 initialBase64 = current.initialBase64,
+                maxBase64Length = current.maxBase64Length,
                 onBack = { screen = current.returnTo },
                 onSaveBase64 = { encoded -> current.onSave(encoded) }
             )

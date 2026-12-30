@@ -3,7 +3,10 @@ package com.example.model
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
 import android.util.LruCache
 import androidx.compose.ui.graphics.Color
@@ -17,37 +20,303 @@ import java.util.ArrayDeque
 import kotlin.math.sqrt
 
 /**
- * Encodes/decodes compact pixel-art PNG sprites (Base64) so they fit comfortably
- * inside Firestore documents (< 120 KB limit) and remain crisp when scaled.
+ * Interactive, non-destructive background analysis & cutout session for a single image.
+ * Keeps original pixels intact so the user can tweak sensitivity, protect/restore body
+ * parts with a brush, or zap trapped background regions with a magic wand.
+ */
+class SmartBgSession internal constructor(
+    val width: Int,
+    val height: Int,
+    val originalPixels: IntArray,
+    val hasTransparentBorder: Boolean
+) {
+    val pixelCount: Int = width * height
+    val protectedMask: BooleanArray = BooleanArray(pixelCount)
+    val manualEraseMask: BooleanArray = BooleanArray(pixelCount)
+
+    fun clearManualEdits() {
+        protectedMask.fill(false)
+        manualEraseMask.fill(false)
+    }
+
+    /**
+     * Paints a circular brush onto the mask.
+     * - protect = true  -> restores & locks body pixels against auto-removal
+     * - protect = false -> manually erases stray background pixels
+     */
+    fun applyBrush(cx: Int, cy: Int, radius: Int, protect: Boolean) {
+        val r2 = radius * radius
+        val minY = (cy - radius).coerceAtLeast(0)
+        val maxY = (cy + radius).coerceAtMost(height - 1)
+        val minX = (cx - radius).coerceAtLeast(0)
+        val maxX = (cx + radius).coerceAtMost(width - 1)
+        for (y in minY..maxY) {
+            val dy = y - cy
+            val row = y * width
+            for (x in minX..maxX) {
+                val dx = x - cx
+                if (dx * dx + dy * dy <= r2) {
+                    val idx = row + x
+                    if (protect) {
+                        protectedMask[idx] = true
+                        manualEraseMask[idx] = false
+                    } else {
+                        manualEraseMask[idx] = true
+                        protectedMask[idx] = false
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Magic-wand flood-fill starting at (sx, sy) to erase a trapped background region
+     * (like between legs or arms) without touching protected body parts.
+     */
+    fun magicEraseAt(sx: Int, sy: Int, tolerance: Int) {
+        if (sx !in 0 until width || sy !in 0 until height) return
+        val startIdx = sy * width + sx
+        val seedColor = originalPixels[startIdx]
+        if (android.graphics.Color.alpha(seedColor) < 20) return
+        val sr = android.graphics.Color.red(seedColor)
+        val sg = android.graphics.Color.green(seedColor)
+        val sb = android.graphics.Color.blue(seedColor)
+        val stepLimit = maxOf(14.0, tolerance * 0.72)
+
+        val visited = BooleanArray(pixelCount)
+        val queue = ArrayDeque<Int>()
+        visited[startIdx] = true
+        queue.addLast(startIdx)
+
+        while (queue.isNotEmpty()) {
+            val idx = queue.removeFirst()
+            if (protectedMask[idx]) continue
+            val cur = originalPixels[idx]
+            manualEraseMask[idx] = true
+            val x = idx % width
+            val y = idx / width
+            val neighbors = arrayOf(
+                if (x > 0) idx - 1 else -1,
+                if (x < width - 1) idx + 1 else -1,
+                if (y > 0) idx - width else -1,
+                if (y < height - 1) idx + width else -1
+            )
+            for (n in neighbors) {
+                if (n < 0 || visited[n] || protectedMask[n]) continue
+                val nc = originalPixels[n]
+                if (android.graphics.Color.alpha(nc) < 20) continue
+                val seedDist = SpriteCodec.colorDistance(nc, sr, sg, sb)
+                val localDist = SpriteCodec.colorDistanceBetween(cur, nc)
+                if (seedDist <= tolerance.toDouble() && localDist <= stepLimit) {
+                    visited[n] = true
+                    queue.addLast(n)
+                }
+            }
+        }
+    }
+
+    /**
+     * Produces preview ARGB pixels using conservative edge-aware flood-fill from borders,
+     * respecting user-protected body areas and magic-wand erasures.
+     */
+    fun computeCutoutPixels(autoRemoveBg: Boolean, tolerance: Int, protectEdges: Boolean): IntArray {
+        val out = originalPixels.copyOf()
+        if (autoRemoveBg && tolerance > 0) {
+            val bgSeeds = SpriteCodec.detectBorderBgSeeds(originalPixels, width, height)
+            if (bgSeeds.isNotEmpty()) {
+                val visited = BooleanArray(pixelCount)
+                val queue = ArrayDeque<Int>()
+                // Tighter neighbor jump barrier when protectEdges is on prevents leaking into white eyes/bellies/light clothes
+                val stepLimit = if (protectEdges) {
+                    maxOf(10.0, tolerance * 0.58)
+                } else {
+                    maxOf(18.0, tolerance * 0.90)
+                }
+
+                fun matchesAnySeed(pixel: Int): Boolean {
+                    if (android.graphics.Color.alpha(pixel) < 120) return true
+                    for (seed in bgSeeds) {
+                        if (SpriteCodec.colorDistance(pixel, seed[0], seed[1], seed[2]) <= tolerance.toDouble()) {
+                            return true
+                        }
+                    }
+                    return false
+                }
+
+                fun trySeed(x: Int, y: Int) {
+                    val idx = y * width + x
+                    if (visited[idx] || protectedMask[idx]) return
+                    if (matchesAnySeed(originalPixels[idx])) {
+                        visited[idx] = true
+                        queue.addLast(idx)
+                    }
+                }
+
+                for (x in 0 until width) {
+                    trySeed(x, 0)
+                    trySeed(x, height - 1)
+                }
+                for (y in 1 until height - 1) {
+                    trySeed(0, y)
+                    trySeed(width - 1, y)
+                }
+
+                while (queue.isNotEmpty()) {
+                    val idx = queue.removeFirst()
+                    if (protectedMask[idx]) continue
+                    val cur = originalPixels[idx]
+                    out[idx] = android.graphics.Color.TRANSPARENT
+                    val x = idx % width
+                    val y = idx / width
+
+                    fun tryStep(nx: Int, ny: Int) {
+                        if (nx !in 0 until width || ny !in 0 until height) return
+                        val nIdx = ny * width + nx
+                        if (visited[nIdx] || protectedMask[nIdx]) return
+                        val nextPx = originalPixels[nIdx]
+                        if (android.graphics.Color.alpha(nextPx) < 120) {
+                            visited[nIdx] = true
+                            queue.addLast(nIdx)
+                            return
+                        }
+                        if (!matchesAnySeed(nextPx)) return
+                        // Gradient/edge barrier stops right at character outlines or subtle body shading changes
+                        val jump = SpriteCodec.colorDistanceBetween(cur, nextPx)
+                        if (jump <= stepLimit) {
+                            visited[nIdx] = true
+                            queue.addLast(nIdx)
+                        }
+                    }
+
+                    tryStep(x - 1, y)
+                    tryStep(x + 1, y)
+                    tryStep(x, y - 1)
+                    tryStep(x, y + 1)
+                }
+            }
+        }
+
+        // Apply manual overrides last: user's brush always wins!
+        for (i in 0 until pixelCount) {
+            when {
+                protectedMask[i] -> out[i] = originalPixels[i]
+                manualEraseMask[i] -> out[i] = android.graphics.Color.TRANSPARENT
+            }
+        }
+        return out
+    }
+
+    fun buildPreviewBitmap(autoRemoveBg: Boolean, tolerance: Int, protectEdges: Boolean): Bitmap {
+        val pixels = computeCutoutPixels(autoRemoveBg, tolerance, protectEdges)
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(pixels, 0, width, 0, 0, width, height)
+        return bmp
+    }
+
+    /**
+     * Finalizes the sprite at the chosen target resolution (`0` = keep original dimensions
+     * up to `MAX_IMPORT_CANVAS`), optionally trimming transparent margins and centering.
+     */
+    fun exportBase64(
+        autoRemoveBg: Boolean,
+        tolerance: Int,
+        protectEdges: Boolean,
+        trimAndCenter: Boolean,
+        targetSize: Int,
+        maxBase64Length: Int
+    ): Pair<String, Bitmap> {
+        val cutout = buildPreviewBitmap(autoRemoveBg, tolerance, protectEdges)
+        val prepared = if (trimAndCenter) {
+            val side = if (targetSize > 0) targetSize else maxOf(width, height)
+            SpriteCodec.trimAndFitSquare(cutout, side, padPx = if (side >= 96) 2 else 1)
+        } else if (targetSize > 0) {
+            SpriteCodec.fitWithinSquarePreservingAspect(cutout, targetSize)
+        } else {
+            cutout
+        }
+        val b64 = SpriteCodec.encodeBitmapToBase64(prepared, maxBase64Length)
+        return b64 to prepared
+    }
+}
+
+/**
+ * Encodes/decodes high-resolution pixel-art & imported sprites (PNG / WebP Lossless)
+ * with generous Firestore-safe limits and smart, body-safe background removal.
  */
 object SpriteCodec {
     const val EDITOR_SIZE = 32
-    val EDITOR_SIZES = listOf(24, 32, 48, 64)
-    const val MAX_IMPORT_SIZE = 64
-    const val MAX_BASE64_LENGTH = 115_000
+    val EDITOR_SIZES = listOf(16, 32, 64, 96, 128)
+    const val MIN_CUSTOM_EDITOR_SIZE = 8
+    const val MAX_CUSTOM_EDITOR_SIZE = 256
+    val IMPORT_SIZES = listOf(0, 64, 96, 128, 192, 256, 384, 512) // 0 = Original
+    const val MAX_IMPORT_CANVAS = 512
+    const val DEFAULT_BG_TOLERANCE = 22
+
+    // Dedicated asset documents can store larger high-res sprites cleanly (< 1 MiB doc limit)
+    const val MAX_ASSET_BASE64_LENGTH = 720_000
+    // Creatures carry up to 4 sprite slots in a single doc (4 * 220 KB = 880 KB < 1 MiB)
+    const val MAX_CREATURE_BASE64_LENGTH = 220_000
+    const val MAX_BASE64_LENGTH = MAX_ASSET_BASE64_LENGTH
 
     private val bitmapCache = LruCache<String, ImageBitmap>(64)
 
-    fun encodePixelsToBase64(pixels: IntArray, size: Int = EDITOR_SIZE): String {
+    fun encodePixelsToBase64(
+        pixels: IntArray,
+        size: Int = EDITOR_SIZE,
+        maxBase64Length: Int = MAX_ASSET_BASE64_LENGTH
+    ): String {
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         bmp.setPixels(pixels, 0, size, 0, 0, size, size)
-        return encodeBitmapToBase64(bmp)
+        return encodeBitmapToBase64(bmp, maxBase64Length)
     }
 
-    fun encodeBitmapToBase64(bitmap: Bitmap): String {
+    @Suppress("DEPRECATION")
+    fun encodeBitmapToBase64(
+        bitmap: Bitmap,
+        maxBase64Length: Int = MAX_ASSET_BASE64_LENGTH
+    ): String {
         val stream = ByteArrayOutputStream()
+
+        // 1. Crisp lossless PNG first
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
         var encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-        if (encoded.length <= MAX_BASE64_LENGTH) return encoded
+        if (encoded.length <= maxBase64Length) return encoded
 
-        // Gracefully step down dimensions only if a complex photo exceeds Firestore's doc limit
-        for (fallbackSize in listOf(48, 32, 24)) {
-            if (bitmap.width <= fallbackSize && bitmap.height <= fallbackSize) continue
-            val smaller = Bitmap.createScaledBitmap(bitmap, fallbackSize, fallbackSize, false)
+        // 2. Lossless WebP (much smaller than PNG for large sprites, zero quality loss)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             stream.reset()
-            smaller.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, stream)
             encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-            if (encoded.length <= MAX_BASE64_LENGTH) return encoded
+            if (encoded.length <= maxBase64Length) return encoded
+        }
+
+        // 3. High-quality WebP with alpha preservation (supports very high resolutions!)
+        for (quality in listOf(94, 86, 76, 66)) {
+            stream.reset()
+            val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                Bitmap.CompressFormat.WEBP
+            }
+            bitmap.compress(fmt, quality, stream)
+            encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+            if (encoded.length <= maxBase64Length) return encoded
+        }
+
+        // 4. Last resort: gently scale down proportionally preserving aspect ratio
+        var cur = bitmap
+        while (maxOf(cur.width, cur.height) > 64) {
+            val nextMax = (maxOf(cur.width, cur.height) * 0.78f).toInt().coerceAtLeast(64)
+            cur = fitWithinMaxSide(cur, nextMax, filter = true)
+            stream.reset()
+            val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                Bitmap.CompressFormat.WEBP
+            }
+            cur.compress(fmt, 84, stream)
+            encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+            if (encoded.length <= maxBase64Length) return encoded
         }
         return encoded
     }
@@ -59,13 +328,7 @@ object SpriteCodec {
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
             val side = maxOf(opts.outWidth, opts.outHeight)
-            when {
-                side <= 0 -> EDITOR_SIZE
-                side <= 24 -> 24
-                side <= 32 -> 32
-                side <= 48 -> 48
-                else -> 64
-            }
+            if (side <= 0) EDITOR_SIZE else side.coerceIn(MIN_CUSTOM_EDITOR_SIZE, MAX_CUSTOM_EDITOR_SIZE)
         } catch (_: Exception) {
             EDITOR_SIZE
         }
@@ -114,54 +377,68 @@ object SpriteCodec {
         }
     }
 
-    suspend fun importFromUri(
+    /**
+     * Loads any image from Gallery or Files into an interactive SmartBgSession (up to 512px)
+     * without cropping or destroying pixels yet.
+     */
+    suspend fun createBgSessionFromUri(
         context: Context,
         uri: Uri,
-        targetSize: Int = MAX_IMPORT_SIZE,
-        removeSolidBg: Boolean = true,
-        bgTolerance: Int = 46
-    ): Result<String> = withContext(Dispatchers.IO) {
+        maxSide: Int = MAX_IMPORT_CANVAS
+    ): Result<SmartBgSession> = withContext(Dispatchers.IO) {
         try {
             val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: return@withContext Result.failure(IllegalArgumentException("No se pudo leer la imagen"))
+                ?: return@withContext Result.failure(IllegalArgumentException("No se pudo leer el archivo."))
             val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
-                ?: return@withContext Result.failure(IllegalArgumentException("Formato de imagen no válido"))
-
-            // First downscale proportionally to at most 160px so smart flood-fill analysis is super fast & accurate
-            val workBmp = fitWithinMaxSide(decoded, 160).copy(Bitmap.Config.ARGB_8888, true)
-
-            if (removeSolidBg) {
-                removeBackgroundSmart(workBmp, bgTolerance)
-            }
-
-            // Trim transparent padding and center cleanly onto targetSize x targetSize canvas
-            val centered = trimAndFitSquare(workBmp, targetSize, padPx = if (removeSolidBg) 1 else 0)
-            val base64 = encodeBitmapToBase64(centered)
-            Result.success(base64)
+                ?: return@withContext Result.failure(IllegalArgumentException("Formato de imagen no válido."))
+            Result.success(buildSessionFromBitmap(decoded, maxSide))
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    suspend fun removeBackgroundFromBase64(
+    suspend fun createBgSessionFromBase64(
         base64: String,
-        targetSize: Int = MAX_IMPORT_SIZE,
-        bgTolerance: Int = 46
-    ): Result<String> = withContext(Dispatchers.IO) {
+        maxSide: Int = MAX_IMPORT_CANVAS
+    ): Result<SmartBgSession> = withContext(Dispatchers.IO) {
         try {
             val bytes = Base64.decode(base64, Base64.DEFAULT)
             val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                ?: return@withContext Result.failure(IllegalArgumentException("Sprite inválido"))
-            val workBmp = decoded.copy(Bitmap.Config.ARGB_8888, true)
-            removeBackgroundSmart(workBmp, bgTolerance)
-            val centered = trimAndFitSquare(workBmp, targetSize, padPx = 1)
-            Result.success(encodeBitmapToBase64(centered))
+                ?: return@withContext Result.failure(IllegalArgumentException("Sprite inválido."))
+            Result.success(buildSessionFromBitmap(decoded, maxSide))
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    private fun fitWithinMaxSide(src: Bitmap, maxSide: Int): Bitmap {
+    private fun buildSessionFromBitmap(decoded: Bitmap, maxSide: Int): SmartBgSession {
+        val longest = maxOf(decoded.width, decoded.height)
+        // Use nearest-neighbor downscaling for small/pixel-art-sized sources, smooth for huge photos
+        val useFilter = longest > 720
+        val workBmp = fitWithinMaxSide(decoded, maxSide, filter = useFilter)
+            .copy(Bitmap.Config.ARGB_8888, false)
+        val w = workBmp.width
+        val h = workBmp.height
+        val pixels = IntArray(w * h)
+        workBmp.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        var borderTotal = 0
+        var borderTransparent = 0
+        for (x in 0 until w) {
+            borderTotal += 2
+            if (android.graphics.Color.alpha(pixels[x]) < 120) borderTransparent++
+            if (android.graphics.Color.alpha(pixels[(h - 1) * w + x]) < 120) borderTransparent++
+        }
+        for (y in 1 until h - 1) {
+            borderTotal += 2
+            if (android.graphics.Color.alpha(pixels[y * w]) < 120) borderTransparent++
+            if (android.graphics.Color.alpha(pixels[y * w + (w - 1)]) < 120) borderTransparent++
+        }
+        val alreadyTransparent = borderTotal > 0 && borderTransparent >= borderTotal * 0.25f
+        return SmartBgSession(w, h, pixels, alreadyTransparent)
+    }
+
+    internal fun fitWithinMaxSide(src: Bitmap, maxSide: Int, filter: Boolean = true): Bitmap {
         val w = src.width
         val h = src.height
         val longest = maxOf(w, h)
@@ -169,10 +446,27 @@ object SpriteCodec {
         val ratio = maxSide.toFloat() / longest.toFloat()
         val nw = (w * ratio).toInt().coerceAtLeast(1)
         val nh = (h * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(src, nw, nh, true)
+        return Bitmap.createScaledBitmap(src, nw, nh, filter)
     }
 
-    private fun trimAndFitSquare(src: Bitmap, targetSize: Int, padPx: Int): Bitmap {
+    internal fun fitWithinSquarePreservingAspect(src: Bitmap, targetSize: Int): Bitmap {
+        val w = src.width
+        val h = src.height
+        val scale = minOf(targetSize.toFloat() / w.toFloat(), targetSize.toFloat() / h.toFloat())
+        val dw = (w * scale).toInt().coerceAtLeast(1)
+        val dh = (h * scale).toInt().coerceAtLeast(1)
+        val isUpscale = scale >= 1f
+        val scaled = Bitmap.createScaledBitmap(src, dw, dh, !isUpscale && maxOf(w, h) > 320)
+        val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val dx = (targetSize - dw) / 2f
+        val dy = (targetSize - dh) / 2f
+        val paint = Paint().apply { isFilterBitmap = false }
+        canvas.drawBitmap(scaled, dx, dy, paint)
+        return out
+    }
+
+    internal fun trimAndFitSquare(src: Bitmap, targetSize: Int, padPx: Int): Bitmap {
         val w = src.width
         val h = src.height
         val pixels = IntArray(w * h)
@@ -185,7 +479,7 @@ object SpriteCodec {
         for (y in 0 until h) {
             val rowOff = y * w
             for (x in 0 until w) {
-                if (android.graphics.Color.alpha(pixels[rowOff + x]) > 24) {
+                if (android.graphics.Color.alpha(pixels[rowOff + x]) > 20) {
                     if (x < minX) minX = x
                     if (x > maxX) maxX = x
                     if (y < minY) minY = y
@@ -206,122 +500,88 @@ object SpriteCodec {
         val scale = minOf(inner.toFloat() / cw.toFloat(), inner.toFloat() / ch.toFloat())
         val dw = (cw * scale).toInt().coerceAtLeast(1)
         val dh = (ch * scale).toInt().coerceAtLeast(1)
-        val scaled = Bitmap.createScaledBitmap(cropped, dw, dh, false)
+        val isUpscale = scale >= 1f
+        val scaled = Bitmap.createScaledBitmap(cropped, dw, dh, !isUpscale && maxOf(cw, ch) > 320)
 
         val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
-        val canvas = android.graphics.Canvas(out)
-        val dx = ((targetSize - dw) / 2f)
-        val dy = ((targetSize - dh) / 2f)
-        val paint = android.graphics.Paint().apply { isFilterBitmap = false }
+        val canvas = Canvas(out)
+        val dx = (targetSize - dw) / 2f
+        val dy = (targetSize - dh) / 2f
+        val paint = Paint().apply { isFilterBitmap = false }
         canvas.drawBitmap(scaled, dx, dy, paint)
         return out
     }
 
-    /**
-     * Analyzes all 4 borders to detect up to 2 dominant background colors (handles solid
-     * backgrounds, JPEG gradients, and fake-transparent checkerboard PNGs), then runs a
-     * 4-connected BFS flood-fill from the image edges so matching interior pixels (like white
-     * eyes or leaves) remain intact.
-     */
-    private fun removeBackgroundSmart(bmp: Bitmap, tolerance: Int) {
-        val w = bmp.width
-        val h = bmp.height
-        if (w <= 2 || h <= 2) return
-        val pixels = IntArray(w * h)
-        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+    internal fun colorDistance(pixel: Int, sr: Int, sg: Int, sb: Int): Double {
+        val dr = android.graphics.Color.red(pixel) - sr
+        val dg = android.graphics.Color.green(pixel) - sg
+        val db = android.graphics.Color.blue(pixel) - sb
+        return sqrt(0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db)
+    }
 
-        // Quantize opaque border colors into coarse buckets (step 16) to find dominant background colors
+    internal fun colorDistanceBetween(p1: Int, p2: Int): Double {
+        val dr = android.graphics.Color.red(p1) - android.graphics.Color.red(p2)
+        val dg = android.graphics.Color.green(p1) - android.graphics.Color.green(p2)
+        val db = android.graphics.Color.blue(p1) - android.graphics.Color.blue(p2)
+        return sqrt(0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db)
+    }
+
+    /**
+     * Finds up to 2 genuine background colors along the outer border and corners.
+     * Uses finer quantization (step 12) and higher consensus (18% of border pixels) so
+     * a character limb touching an edge never gets mistaken for the background.
+     */
+    internal fun detectBorderBgSeeds(pixels: IntArray, w: Int, h: Int): List<IntArray> {
         val bucketCounts = HashMap<Int, Int>()
         val bucketSums = HashMap<Int, LongArray>()
 
-        fun sampleBorder(x: Int, y: Int) {
+        fun sample(x: Int, y: Int, weight: Int = 1) {
             val c = pixels[y * w + x]
             if (android.graphics.Color.alpha(c) < 180) return
             val r = android.graphics.Color.red(c)
             val g = android.graphics.Color.green(c)
             val b = android.graphics.Color.blue(c)
-            val key = ((r / 20) shl 10) or ((g / 20) shl 5) or (b / 20)
-            bucketCounts[key] = (bucketCounts[key] ?: 0) + 1
-            val acc = bucketSums.getOrPut(key) { LongArray(3) }
-            acc[0] += r.toLong()
-            acc[1] += g.toLong()
-            acc[2] += b.toLong()
+            val key = ((r / 12) shl 12) or ((g / 12) shl 6) or (b / 12)
+            bucketCounts[key] = (bucketCounts[key] ?: 0) + weight
+            val acc = bucketSums.getOrPut(key) { LongArray(4) }
+            acc[0] += r.toLong() * weight
+            acc[1] += g.toLong() * weight
+            acc[2] += b.toLong() * weight
+            acc[3] += weight.toLong()
         }
 
+        // Corners get slightly extra weight because backgrounds almost always occupy corners
+        val cw = (minOf(w, h) / 14).coerceIn(1, 6)
+        for (y in 0 until cw) {
+            for (x in 0 until cw) {
+                sample(x, y, 2)
+                sample(w - 1 - x, y, 2)
+                sample(x, h - 1 - y, 2)
+                sample(w - 1 - x, h - 1 - y, 2)
+            }
+        }
         for (x in 0 until w) {
-            sampleBorder(x, 0)
-            sampleBorder(x, h - 1)
+            sample(x, 0)
+            sample(x, h - 1)
         }
         for (y in 1 until h - 1) {
-            sampleBorder(0, y)
-            sampleBorder(w - 1, y)
+            sample(0, y)
+            sample(w - 1, y)
         }
 
-        if (bucketCounts.isEmpty()) return // Already transparent PNG
-
-        val borderTotal = bucketCounts.values.sum()
-        val bgSeeds = bucketCounts.entries
+        if (bucketCounts.isEmpty()) return emptyList()
+        val total = bucketCounts.values.sum()
+        return bucketCounts.entries
             .sortedByDescending { it.value }
             .take(2)
-            .filter { it.value >= borderTotal * 0.12f || bucketCounts.size == 1 }
-            .map { (k, count) ->
+            .filterIndexed { idx, entry ->
+                idx == 0 || entry.value >= total * 0.18f
+            }
+            .map { (k, _) ->
                 val acc = bucketSums[k]!!
-                intArrayOf((acc[0] / count).toInt(), (acc[1] / count).toInt(), (acc[2] / count).toInt())
+                val cnt = acc[3].coerceAtLeast(1L)
+                intArrayOf((acc[0] / cnt).toInt(), (acc[1] / cnt).toInt(), (acc[2] / cnt).toInt())
             }
-        if (bgSeeds.isEmpty()) return
-
-        fun isBgColor(pixel: Int): Boolean {
-            if (android.graphics.Color.alpha(pixel) < 140) return true
-            val r = android.graphics.Color.red(pixel)
-            val g = android.graphics.Color.green(pixel)
-            val b = android.graphics.Color.blue(pixel)
-            for (seed in bgSeeds) {
-                val dr = r - seed[0]
-                val dg = g - seed[1]
-                val db = b - seed[2]
-                // Perceptual-weighted RGB distance
-                val dist = sqrt(0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db)
-                if (dist <= tolerance) return true
-            }
-            return false
-        }
-
-        val visited = BooleanArray(w * h)
-        val queue = ArrayDeque<Int>()
-
-        fun tryEnqueue(x: Int, y: Int) {
-            if (x !in 0 until w || y !in 0 until h) return
-            val idx = y * w + x
-            if (visited[idx]) return
-            if (isBgColor(pixels[idx])) {
-                visited[idx] = true
-                queue.addLast(idx)
-            }
-        }
-
-        // Seed flood-fill from every matching pixel along all 4 outer edges
-        for (x in 0 until w) {
-            tryEnqueue(x, 0)
-            tryEnqueue(x, h - 1)
-        }
-        for (y in 1 until h - 1) {
-            tryEnqueue(0, y)
-            tryEnqueue(w - 1, y)
-        }
-
-        while (queue.isNotEmpty()) {
-            val idx = queue.removeFirst()
-            pixels[idx] = android.graphics.Color.TRANSPARENT
-            val x = idx % w
-            val y = idx / w
-            tryEnqueue(x - 1, y)
-            tryEnqueue(x + 1, y)
-            tryEnqueue(x, y - 1)
-            tryEnqueue(x, y + 1)
-        }
-
-        // Slight halo cleanup: strip isolated 1px semi-fringe pixels matching bg closely when bordering transparency
-        bmp.setPixels(pixels, 0, w, 0, 0, w, h)
     }
 
     /**
@@ -329,7 +589,7 @@ object SpriteCodec {
      * used as an editable placeholder slot until the user uploads/draws a sprite.
      */
     fun silhouetteGrid(styleId: Int): List<String> = when (styleId % 4) {
-        0 -> listOf( // Leaf / starter buddy silhouette
+        0 -> listOf(
             "....1111....",
             "...111111...",
             "..11111111..",
@@ -343,7 +603,7 @@ object SpriteCodec {
             "..111..111..",
             "............"
         )
-        1 -> listOf( // Flame / lizard silhouette
+        1 -> listOf(
             ".....111....",
             "....11111...",
             "...1101101..",
@@ -357,7 +617,7 @@ object SpriteCodec {
             "............",
             "............"
         )
-        2 -> listOf( // Wave / aquatic silhouette
+        2 -> listOf(
             "....11111...",
             "...1111111..",
             "..110111011.",
@@ -371,7 +631,7 @@ object SpriteCodec {
             "............",
             "............"
         )
-        else -> listOf( // Winged / star silhouette
+        else -> listOf(
             "..1..11..1..",
             ".1111111111.",
             ".1111111111.",

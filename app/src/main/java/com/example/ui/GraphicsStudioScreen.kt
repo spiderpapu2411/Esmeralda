@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -76,6 +77,7 @@ import com.example.engine.drawCharacterSprite
 import com.example.engine.drawPixelTile
 import com.example.model.Facing
 import com.example.model.MapTheme
+import com.example.model.SmartBgSession
 import com.example.model.SpriteAsset
 import com.example.model.SpriteAssetSlots
 import com.example.model.SpriteCodec
@@ -167,32 +169,43 @@ fun GraphicsTab(
     var pendingSlot by remember { mutableStateOf<SpriteSlotSpec?>(null) }
     var pendingMeta by remember { mutableStateOf<Pair<String, Boolean?>>("" to null) }
     var customUrl by remember { mutableStateOf("") }
-    var bgTolerance by remember { mutableIntStateOf(46) } // 28 = suave, 46 = media, 68 = fuerte
     var editingCustomTile by remember { mutableStateOf<Triple<SpriteSlotSpec, String, Boolean>?>(null) }
+    var activeBgSession by remember { mutableStateOf<Triple<SpriteSlotSpec, Pair<String, Boolean?>, SmartBgSession>?>(null) }
 
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
+    fun handlePickedUri(uri: android.net.Uri?) {
         val slot = pendingSlot
-        val (savedLabel, savedWalkable) = pendingMeta
+        val meta = pendingMeta
         pendingSlot = null
         if (uri != null && slot != null) {
             scope.launch {
-                val stripBg = slot.category != SpriteAssetSlots.CATEGORY_TILE
-                val targetSize = if (slot.category == SpriteAssetSlots.CATEGORY_TILE) 48 else 64
-                val result = SpriteCodec.importFromUri(
-                    context = context,
-                    uri = uri,
-                    targetSize = targetSize,
-                    removeSolidBg = stripBg,
-                    bgTolerance = bgTolerance
-                )
-                result.onSuccess { b64 ->
-                    onSaveAsset(slot, b64, savedLabel.ifBlank { slot.label }, savedWalkable)
-                }.onFailure { err ->
-                    onNotify(err.localizedMessage ?: "No se pudo importar la imagen.")
-                }
+                SpriteCodec.createBgSessionFromUri(context, uri, SpriteCodec.MAX_IMPORT_CANVAS)
+                    .onSuccess { session ->
+                        activeBgSession = Triple(slot, meta, session)
+                    }
+                    .onFailure { err ->
+                        onNotify(err.localizedMessage ?: "No se pudo abrir la imagen.")
+                    }
             }
+        }
+    }
+
+    // Zero-permission Android Photo Picker (Gallery)
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri -> handlePickedUri(uri) }
+
+    // Zero-permission Storage Access Framework picker (Device Files / Downloads / Drive)
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> handlePickedUri(uri) }
+
+    fun openBgAdjusterForExisting(slot: SpriteSlotSpec, currentB64: String, label: String, walkable: Boolean?) {
+        scope.launch {
+            SpriteCodec.createBgSessionFromBase64(currentB64, SpriteCodec.MAX_IMPORT_CANVAS)
+                .onSuccess { session ->
+                    activeBgSession = Triple(slot, label to walkable, session)
+                }
+                .onFailure { onNotify("No se pudo abrir el editor de fondo.") }
         }
     }
 
@@ -232,34 +245,10 @@ fun GraphicsTab(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "Al importar desde tu galería la app analiza los bordes y quita el fondo automáticamente (hasta 64×64). ($customCount guardados)",
+                                text = "Importa desde Galería o Archivos del celular: antes de guardar verás la vista previa para proteger partes del cuerpo, quitar parches con varita y elegir la resolución (hasta Original / 512 px). ($customCount guardados)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.horizontalScroll(rememberScrollState())
-                            ) {
-                                Icon(
-                                    Icons.Rounded.AutoFixHigh,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    "Quitar fondo:",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                listOf(28 to "Suave", 46 to "Media", 68 to "Fuerte").forEach { (tol, label) ->
-                                    FilterChip(
-                                        selected = bgTolerance == tol,
-                                        onClick = { bgTolerance = tol },
-                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
-                                    )
-                                }
-                            }
                         }
                     }
                 }
@@ -291,14 +280,13 @@ fun GraphicsTab(
                             pendingMeta = slot.label to null
                             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
+                        onImportFile = {
+                            pendingSlot = slot
+                            pendingMeta = slot.label to null
+                            filePicker.launch(arrayOf("image/*"))
+                        },
                         onCleanBg = assetMap[slot.id]?.spriteBase64?.let { currentB64 ->
-                            {
-                                scope.launch {
-                                    SpriteCodec.removeBackgroundFromBase64(currentB64, 64, bgTolerance)
-                                        .onSuccess { cleaned -> onSaveAsset(slot, cleaned, slot.label, null) }
-                                        .onFailure { onNotify("No se pudo analizar el fondo.") }
-                                }
-                            }
+                            { openBgAdjusterForExisting(slot, currentB64, slot.label, null) }
                         },
                         onReset = { onResetAsset(slot) }
                     )
@@ -331,14 +319,13 @@ fun GraphicsTab(
                             pendingMeta = slot.label to null
                             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
+                        onImportFile = {
+                            pendingSlot = slot
+                            pendingMeta = slot.label to null
+                            filePicker.launch(arrayOf("image/*"))
+                        },
                         onCleanBg = assetMap[slot.id]?.spriteBase64?.let { currentB64 ->
-                            {
-                                scope.launch {
-                                    SpriteCodec.removeBackgroundFromBase64(currentB64, 64, bgTolerance)
-                                        .onSuccess { cleaned -> onSaveAsset(slot, cleaned, slot.label, null) }
-                                        .onFailure { onNotify("No se pudo analizar el fondo.") }
-                                }
-                            }
+                            { openBgAdjusterForExisting(slot, currentB64, slot.label, null) }
                         },
                         onReset = { onResetAsset(slot) }
                     )
@@ -380,14 +367,13 @@ fun GraphicsTab(
                             pendingMeta = currentLabel to currentWalkable
                             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
+                        onImportFile = {
+                            pendingSlot = slot
+                            pendingMeta = currentLabel to currentWalkable
+                            filePicker.launch(arrayOf("image/*"))
+                        },
                         onCleanBg = saved?.spriteBase64?.let { currentB64 ->
-                            {
-                                scope.launch {
-                                    SpriteCodec.removeBackgroundFromBase64(currentB64, 64, bgTolerance)
-                                        .onSuccess { cleaned -> onSaveAsset(slot, cleaned, currentLabel, currentWalkable) }
-                                        .onFailure { onNotify("No se pudo analizar el fondo.") }
-                                }
-                            }
+                            { openBgAdjusterForExisting(slot, currentB64, currentLabel, currentWalkable) }
                         },
                         onReset = { onResetAsset(slot) }
                     )
@@ -479,7 +465,14 @@ fun GraphicsTab(
                             pendingMeta = slot.label to null
                             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
-                        onCleanBg = null,
+                        onImportFile = {
+                            pendingSlot = slot
+                            pendingMeta = slot.label to null
+                            filePicker.launch(arrayOf("image/*"))
+                        },
+                        onCleanBg = assetMap[slot.id]?.spriteBase64?.let { currentB64 ->
+                            { openBgAdjusterForExisting(slot, currentB64, slot.label, null) }
+                        },
                         onReset = { onResetAsset(slot) }
                     )
                 }
@@ -498,14 +491,13 @@ fun GraphicsTab(
                             pendingMeta = slot.label to null
                             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
+                        onImportFile = {
+                            pendingSlot = slot
+                            pendingMeta = slot.label to null
+                            filePicker.launch(arrayOf("image/*"))
+                        },
                         onCleanBg = assetMap[slot.id]?.spriteBase64?.let { currentB64 ->
-                            {
-                                scope.launch {
-                                    SpriteCodec.removeBackgroundFromBase64(currentB64, 64, bgTolerance)
-                                        .onSuccess { cleaned -> onSaveAsset(slot, cleaned, slot.label, null) }
-                                        .onFailure { onNotify("No se pudo analizar el fondo.") }
-                                }
-                            }
+                            { openBgAdjusterForExisting(slot, currentB64, slot.label, null) }
                         },
                         onReset = { onResetAsset(slot) }
                     )
@@ -559,6 +551,24 @@ fun GraphicsTab(
                     },
                     dismissButton = {
                         TextButton(onClick = { editingCustomTile = null }) { Text("Cancelar") }
+                    }
+                )
+            }
+
+            activeBgSession?.let { (slot, meta, session) ->
+                val (label, walkable) = meta
+                val stripDefault = slot.category != SpriteAssetSlots.CATEGORY_TILE
+                ImageImportDialog(
+                    title = "Ajustar — ${label.ifBlank { slot.label }}",
+                    session = session,
+                    defaultAutoRemoveBg = stripDefault,
+                    defaultTargetSize = 0, // Keep original resolution by default!
+                    maxBase64Length = SpriteCodec.MAX_ASSET_BASE64_LENGTH,
+                    onDismiss = { activeBgSession = null },
+                    onConfirm = { b64, w, h ->
+                        onSaveAsset(slot, b64, label.ifBlank { slot.label }, walkable)
+                        activeBgSession = null
+                        onNotify("${label.ifBlank { slot.label }} guardado (${w}×${h} px).")
                     }
                 )
             }
@@ -666,6 +676,7 @@ private fun CustomObjectRow(
     onToggleWalkable: () -> Unit,
     onPaint: () -> Unit,
     onImport: () -> Unit,
+    onImportFile: () -> Unit,
     onCleanBg: (() -> Unit)?,
     onReset: () -> Unit
 ) {
@@ -728,7 +739,10 @@ private fun CustomObjectRow(
                     Icon(Icons.Rounded.Brush, contentDescription = "Pintar $label")
                 }
                 IconButton(onClick = onImport) {
-                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = "Importar $label sin fondo")
+                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = "Galería para $label")
+                }
+                IconButton(onClick = onImportFile) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = "Archivos para $label")
                 }
             }
             Row(
@@ -854,6 +868,7 @@ private fun SpriteAssetRow(
     customBase64: String?,
     onPaint: () -> Unit,
     onImport: () -> Unit,
+    onImportFile: () -> Unit,
     onCleanBg: (() -> Unit)?,
     onReset: () -> Unit
 ) {
@@ -955,6 +970,13 @@ private fun SpriteAssetRow(
                     modifier = Modifier.testTag("asset_gallery_${slot.id}")
                 ) {
                     Icon(Icons.Rounded.PhotoLibrary, contentDescription = "Galería para ${slot.label}")
+                }
+
+                IconButton(
+                    onClick = onImportFile,
+                    modifier = Modifier.testTag("asset_file_${slot.id}")
+                ) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = "Archivos para ${slot.label}")
                 }
 
                 if (isCustom) {

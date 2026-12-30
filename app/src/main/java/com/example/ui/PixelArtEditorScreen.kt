@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -38,15 +39,18 @@ import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -67,6 +71,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.SpriteCodec
@@ -81,6 +86,7 @@ private data class PixelSnapshot(val size: Int, val pixels: IntArray)
 fun PixelArtEditorScreen(
     title: String,
     initialBase64: String?,
+    maxBase64Length: Int = SpriteCodec.MAX_ASSET_BASE64_LENGTH,
     onBack: () -> Unit,
     onSaveBase64: (String) -> Unit
 ) {
@@ -97,6 +103,7 @@ fun PixelArtEditorScreen(
     var selectedColor by remember { mutableStateOf(SpriteCodec.pixelPalette[12]) }
     var mirrorX by remember { mutableStateOf(false) }
     var showGrid by remember { mutableStateOf(true) }
+    var showCustomSizeDialog by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var panX by remember { mutableFloatStateOf(0f) }
     var panY by remember { mutableFloatStateOf(0f) }
@@ -220,7 +227,7 @@ fun PixelArtEditorScreen(
                     }
                     Button(
                         onClick = {
-                            val b64 = SpriteCodec.encodePixelsToBase64(pixels, gridSize)
+                            val b64 = SpriteCodec.encodePixelsToBase64(pixels, gridSize, maxBase64Length)
                             onSaveBase64(b64)
                         },
                         modifier = Modifier
@@ -264,6 +271,16 @@ fun PixelArtEditorScreen(
                         modifier = Modifier.testTag("pixel_size_$sizeOption")
                     )
                 }
+                FilterChip(
+                    selected = gridSize !in SpriteCodec.EDITOR_SIZES,
+                    onClick = { showCustomSizeDialog = true },
+                    label = {
+                        Text(
+                            if (gridSize !in SpriteCodec.EDITOR_SIZES) "${gridSize}×${gridSize}" else "Otro"
+                        )
+                    },
+                    modifier = Modifier.testTag("pixel_size_custom")
+                )
                 Spacer(Modifier.width(4.dp))
                 IconButton(
                     onClick = {
@@ -279,8 +296,8 @@ fun PixelArtEditorScreen(
                     Icon(Icons.Rounded.ZoomOut, contentDescription = "Alejar")
                 }
                 IconButton(
-                    onClick = { zoom = (zoom + 1f).coerceAtMost(4f) },
-                    enabled = zoom < 4f
+                    onClick = { zoom = (zoom + 1f).coerceAtMost(12f) },
+                    enabled = zoom < 12f
                 ) {
                     Icon(Icons.Rounded.ZoomIn, contentDescription = "Acercar")
                 }
@@ -394,22 +411,30 @@ fun PixelArtEditorScreen(
                     revision
                     val currentSize = gridSize
                     val cell = size.width / currentSize
+                    // Lightweight checkerboard background (capped at 32 cells) so 96x96–256x256 canvases stay 60fps
+                    val bgCount = minOf(currentSize, 32)
+                    val bgCell = size.width / bgCount
+                    for (by in 0 until bgCount) {
+                        for (bx in 0 until bgCount) {
+                            val checker = if ((bx + by) % 2 == 0) Color(0xFF1F2A25) else Color(0xFF283730)
+                            drawRect(checker, Offset(bx * bgCell, by * bgCell), Size(bgCell + 0.5f, bgCell + 0.5f))
+                        }
+                    }
                     for (y in 0 until currentSize) {
+                        val rowOff = y * currentSize
                         for (x in 0 until currentSize) {
-                            val checker = if ((x + y) % 2 == 0) Color(0xFF1F2A25) else Color(0xFF283730)
-                            drawRect(checker, Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
-                            val argb = pixels[y * currentSize + x]
+                            val argb = pixels[rowOff + x]
                             if (AndroidColor.alpha(argb) > 0) {
                                 drawRect(Color(argb), Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
                             }
                         }
                     }
-                    // Hide ultra-dense gridlines only when zoomed out at 64x64 so colors remain clear
-                    if (showGrid && (currentSize <= 48 || zoom >= 2f)) {
-                        val gridColor = Color.White.copy(alpha = if (currentSize >= 48) 0.06f else 0.10f)
+                    // Hide ultra-dense gridlines until zoomed in enough so colors remain crisp
+                    if (showGrid && cell * zoom >= 6f) {
+                        val gridColor = Color.White.copy(alpha = if (currentSize >= 64) 0.08f else 0.12f)
                         for (i in 1 until currentSize) {
-                            drawLine(gridColor, Offset(i * cell, 0f), Offset(i * cell, size.height), strokeWidth = 1f)
-                            drawLine(gridColor, Offset(0f, i * cell), Offset(size.width, i * cell), strokeWidth = 1f)
+                            drawLine(gridColor, Offset(i * cell, 0f), Offset(i * cell, size.height), strokeWidth = 1f / zoom)
+                            drawLine(gridColor, Offset(0f, i * cell), Offset(size.width, i * cell), strokeWidth = 1f / zoom)
                         }
                     }
                     if (mirrorX) {
@@ -480,5 +505,45 @@ fun PixelArtEditorScreen(
             }
             Spacer(Modifier.height(2.dp))
         }
+    }
+
+    if (showCustomSizeDialog) {
+        var sizeInput by remember { mutableStateOf(gridSize.toString()) }
+        val parsed = sizeInput.toIntOrNull()?.coerceIn(
+            SpriteCodec.MIN_CUSTOM_EDITOR_SIZE,
+            SpriteCodec.MAX_CUSTOM_EDITOR_SIZE
+        ) ?: gridSize
+        AlertDialog(
+            onDismissRequest = { showCustomSizeDialog = false },
+            title = { Text("Tamaño de lienzo personalizado") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Elige cualquier resolución entre ${SpriteCodec.MIN_CUSTOM_EDITOR_SIZE}×${SpriteCodec.MIN_CUSTOM_EDITOR_SIZE} y ${SpriteCodec.MAX_CUSTOM_EDITOR_SIZE}×${SpriteCodec.MAX_CUSTOM_EDITOR_SIZE} px (para imágenes importadas puedes usar hasta Original / 512 px).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = sizeInput,
+                        onValueChange = { sizeInput = it.filter(Char::isDigit).take(3) },
+                        label = { Text("Píxeles por lado") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    resizeCanvas(parsed)
+                    showCustomSizeDialog = false
+                }) {
+                    Text("Aplicar (${parsed}×${parsed})")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomSizeDialog = false }) { Text("Cancelar") }
+            }
+        )
     }
 }
