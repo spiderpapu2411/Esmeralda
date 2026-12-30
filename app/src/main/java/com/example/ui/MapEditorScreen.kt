@@ -1,0 +1,491 @@
+package com.example.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DoorFront
+import androidx.compose.material.icons.rounded.Grass
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.example.engine.drawCharacterSprite
+import com.example.engine.drawPixelTile
+import com.example.model.Creature
+import com.example.model.EncounterRule
+import com.example.model.Facing
+import com.example.model.GameMap
+import com.example.model.MapTheme
+import com.example.model.Portal
+import com.example.model.TileType
+import com.example.model.Trainer
+
+private enum class MapTool { PAINT, PORTAL }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MapEditorScreen(
+    initialMap: GameMap,
+    allMaps: List<GameMap>,
+    creatures: List<Creature>,
+    trainersOnMap: List<Trainer>,
+    onBack: () -> Unit,
+    onSave: (GameMap) -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    var name by remember(initialMap.id) { mutableStateOf(initialMap.name) }
+    var theme by remember(initialMap.id) { mutableStateOf(MapTheme.fromKey(initialMap.theme)) }
+    val width = initialMap.width
+    val height = initialMap.height
+
+    val tiles = remember(initialMap.id) {
+        mutableStateListOf<Int>().apply { addAll(initialMap.tileArray().toList()) }
+    }
+    val undoStack = remember { mutableStateListOf<List<Int>>() }
+    val portals = remember(initialMap.id) {
+        mutableStateListOf<Portal>().apply { addAll(initialMap.portals) }
+    }
+    val encounters = remember(initialMap.id) {
+        mutableStateListOf<EncounterRule>().apply { addAll(initialMap.encounters) }
+    }
+
+    var selectedTile by remember { mutableStateOf(TileType.GRASS) }
+    var tool by remember { mutableStateOf(MapTool.PAINT) }
+    var showEncountersDialog by remember { mutableStateOf(false) }
+    var portalTargetCoord by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
+    fun pushUndo() {
+        if (undoStack.size >= 16) undoStack.removeAt(0)
+        undoStack.add(tiles.toList())
+    }
+
+    fun applyAt(x: Int, y: Int) {
+        if (x !in 0 until width || y !in 0 until height) return
+        when (tool) {
+            MapTool.PAINT -> {
+                val idx = y * width + x
+                if (tiles[idx] != selectedTile.id) {
+                    tiles[idx] = selectedTile.id
+                }
+            }
+            MapTool.PORTAL -> {
+                portalTargetCoord = x to y
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver")
+                    }
+                },
+                title = {
+                    Text(
+                        text = name.ifBlank { "Editor de Mapa" },
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                },
+                actions = {
+                    IconButton(
+                        onClick = {
+                            if (undoStack.isNotEmpty()) {
+                                val prev = undoStack.removeAt(undoStack.lastIndex)
+                                tiles.clear()
+                                tiles.addAll(prev)
+                            }
+                        },
+                        enabled = undoStack.isNotEmpty()
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Deshacer")
+                    }
+                    IconButton(onClick = { showEncountersDialog = true }) {
+                        Icon(Icons.Rounded.Grass, contentDescription = "Encuentros salvajes")
+                    }
+                    Button(
+                        onClick = {
+                            onSave(
+                                initialMap.copy(
+                                    name = name.ifBlank { "Mapa" },
+                                    theme = theme.key,
+                                    tilesCsv = GameMap.encodeTiles(tiles.toIntArray()),
+                                    portals = portals.toList(),
+                                    encounters = encounters.toList()
+                                )
+                            )
+                        },
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .testTag("save_map_button")
+                    ) {
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Guardar")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Name + theme row
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(50) },
+                    label = { Text("Nombre") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = tool == MapTool.PAINT,
+                    onClick = { tool = MapTool.PAINT },
+                    leadingIcon = { Icon(Icons.Rounded.Brush, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Pintar") }
+                )
+                FilterChip(
+                    selected = tool == MapTool.PORTAL,
+                    onClick = { tool = MapTool.PORTAL },
+                    leadingIcon = { Icon(Icons.Rounded.DoorFront, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Portal (${portals.size})") }
+                )
+                MapTheme.entries.forEach { option ->
+                    FilterChip(
+                        selected = theme == option,
+                        onClick = { theme = option },
+                        label = { Text(option.label) }
+                    )
+                }
+            }
+
+            // Interactive pixel grid canvas
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val cellW = maxWidth / width
+                    val cellH = maxHeight / height
+                    val cellDp = minOf(cellW, cellH)
+                    val canvasW = cellDp * width
+                    val canvasH = cellDp * height
+
+                    Canvas(
+                        modifier = Modifier
+                            .size(width = canvasW, height = canvasH)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                            .pointerInput(tool, selectedTile, width, height) {
+                                detectTapGestures { offset ->
+                                    if (tool == MapTool.PAINT) pushUndo()
+                                    val tx = (offset.x / (size.width / width.toFloat())).toInt()
+                                    val ty = (offset.y / (size.height / height.toFloat())).toInt()
+                                    applyAt(tx, ty)
+                                }
+                            }
+                            .pointerInput(tool, selectedTile, width, height) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        if (tool == MapTool.PAINT) pushUndo()
+                                    },
+                                    onDrag = { change, _ ->
+                                        change.consume()
+                                        if (tool == MapTool.PAINT) {
+                                            val tx = (change.position.x / (size.width / width.toFloat())).toInt()
+                                            val ty = (change.position.y / (size.height / height.toFloat())).toInt()
+                                            applyAt(tx, ty)
+                                        }
+                                    }
+                                )
+                            }
+                    ) {
+                        val tilePx = size.width / width
+                        val portalSet = portals.map { it.fromX to it.fromY }.toSet()
+                        for (y in 0 until height) {
+                            for (x in 0 until width) {
+                                val t = TileType.fromId(tiles[y * width + x])
+                                drawPixelTile(
+                                    tile = t,
+                                    theme = theme,
+                                    left = x * tilePx,
+                                    top = y * tilePx,
+                                    tileSize = tilePx,
+                                    isPortal = portalSet.contains(x to y)
+                                )
+                            }
+                        }
+                        // Crisp faint grid overlay
+                        val gridColor = Color.Black.copy(alpha = 0.14f)
+                        for (x in 0..width) {
+                            drawLine(gridColor, Offset(x * tilePx, 0f), Offset(x * tilePx, size.height), strokeWidth = 1f)
+                        }
+                        for (y in 0..height) {
+                            drawLine(gridColor, Offset(0f, y * tilePx), Offset(size.width, y * tilePx), strokeWidth = 1f)
+                        }
+                        // Render NPCs on this map
+                        trainersOnMap.forEach { tr ->
+                            if (tr.posX in 0 until width && tr.posY in 0 until height) {
+                                drawCharacterSprite(
+                                    left = tr.posX * tilePx,
+                                    top = tr.posY * tilePx,
+                                    tileSize = tilePx,
+                                    facing = Facing.fromKey(tr.facing),
+                                    styleId = tr.spriteStyle
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Tile palette bar
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TileType.entries.forEach { tile ->
+                        val active = tool == MapTool.PAINT && selectedTile == tile
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(
+                                    width = if (active) 2.5.dp else 1.dp,
+                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    tool = MapTool.PAINT
+                                    selectedTile = tile
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Canvas(modifier = Modifier.size(30.dp)) {
+                                drawPixelTile(tile, theme, 0f, 0f, size.width)
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(tile.label, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Portal editor dialog
+    portalTargetCoord?.let { (px, py) ->
+        val existing = portals.firstOrNull { it.fromX == px && it.fromY == py }
+        val otherMaps = allMaps.filter { it.id != initialMap.id }.ifEmpty { allMaps }
+        var destMapId by remember { mutableStateOf(existing?.targetMapId ?: otherMaps.firstOrNull()?.id.orEmpty()) }
+        var destX by remember { mutableIntStateOf(existing?.targetX ?: 7) }
+        var destY by remember { mutableIntStateOf(existing?.targetY ?: 6) }
+
+        AlertDialog(
+            onDismissRequest = { portalTargetCoord = null },
+            title = { Text("Portal en ($px, $py)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Mapa destino:", style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        otherMaps.forEach { m ->
+                            FilterChip(
+                                selected = destMapId == m.id,
+                                onClick = { destMapId = m.id },
+                                label = { Text(m.name) }
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("X destino", style = MaterialTheme.typography.labelSmall)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { destX = (destX - 1).coerceAtLeast(0) }) { Text("-") }
+                                Text("$destX")
+                                TextButton(onClick = { destX = (destX + 1).coerceAtMost(39) }) { Text("+") }
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Y destino", style = MaterialTheme.typography.labelSmall)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { destY = (destY - 1).coerceAtLeast(0) }) { Text("-") }
+                                Text("$destY")
+                                TextButton(onClick = { destY = (destY + 1).coerceAtMost(39) }) { Text("+") }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    portals.removeAll { it.fromX == px && it.fromY == py }
+                    if (destMapId.isNotBlank()) {
+                        portals.add(Portal(px, py, destMapId, destX, destY))
+                    }
+                    portalTargetCoord = null
+                }) { Text("Guardar portal") }
+            },
+            dismissButton = {
+                Row {
+                    if (existing != null) {
+                        TextButton(onClick = {
+                            portals.removeAll { it.fromX == px && it.fromY == py }
+                            portalTargetCoord = null
+                        }) { Text("Quitar") }
+                    }
+                    TextButton(onClick = { portalTargetCoord = null }) { Text("Cancelar") }
+                }
+            }
+        )
+    }
+
+    // Wild encounters dialog
+    if (showEncountersDialog) {
+        AlertDialog(
+            onDismissRequest = { showEncountersDialog = false },
+            title = { Text("Encuentros en hierba alta") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (creatures.isEmpty()) {
+                        Text("Primero crea criaturas en la pestaña Criaturas.")
+                    } else {
+                        encounters.forEachIndexed { idx, rule ->
+                            val crName = creatures.firstOrNull { it.id == rule.creatureId }?.name ?: "Criatura"
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(crName, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        "Nv.${rule.minLevel}-${rule.maxLevel} · Peso ${rule.weight}",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    val ci = creatures.indexOfFirst { it.id == rule.creatureId }
+                                    val next = creatures[(ci + 1) % creatures.size]
+                                    encounters[idx] = rule.copy(creatureId = next.id)
+                                }) { Text("Cambiar") }
+                                TextButton(onClick = {
+                                    val max = (rule.maxLevel % 15) + 2
+                                    encounters[idx] = rule.copy(minLevel = (max - 2).coerceAtLeast(1), maxLevel = max)
+                                }) { Text("Nv+") }
+                                IconButton(onClick = { encounters.removeAt(idx) }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Quitar")
+                                }
+                            }
+                        }
+                        if (encounters.size < 20) {
+                            OutlinedButton(
+                                onClick = {
+                                    encounters.add(EncounterRule(creatures.first().id, 2, 5, 40))
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Añadir encuentro")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showEncountersDialog = false }) { Text("Listo") }
+            }
+        )
+    }
+}

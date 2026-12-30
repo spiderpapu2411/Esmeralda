@@ -1,0 +1,6 @@
+{
+  "name": "Esmeralda Studio",
+  "description": "Creador y reproductor de RPGs pixel art con batallas por turnos, mapas conectados, taller de sprites, controles táctiles horizontales y respaldo en la nube.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

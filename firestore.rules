@@ -1,0 +1,208 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidProject(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
+        data.description is string && data.description.size() <= 240 &&
+        data.startMapId is string && data.startMapId.size() >= 1 && data.startMapId.size() <= 128 &&
+        data.startX is int && data.startX >= 0 && data.startX <= 64 &&
+        data.startY is int && data.startY >= 0 && data.startY <= 64 &&
+        data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMap(data, userId, projectId) {
+      return data.userId == userId &&
+        data.projectId == projectId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 50 &&
+        data.width is int && data.width >= 8 && data.width <= 40 &&
+        data.height is int && data.height >= 8 && data.height <= 40 &&
+        data.theme is string && data.theme in ['emerald', 'forest', 'cave', 'town'] &&
+        data.tilesCsv is string && data.tilesCsv.size() >= 1 && data.tilesCsv.size() <= 10000 &&
+        data.portals is list && data.portals.size() <= 30 &&
+        (data.portals.size() == 0 || data.portals[0] is map) &&
+        data.encounters is list && data.encounters.size() <= 20 &&
+        (data.encounters.size() == 0 || data.encounters[0] is map) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCreature(data, userId, projectId) {
+      return data.userId == userId &&
+        data.projectId == projectId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+        data.elementType is string && data.elementType in ['grass', 'fire', 'water', 'electric', 'rock', 'psychic', 'normal', 'dark'] &&
+        data.hp is int && data.hp >= 10 && data.hp <= 300 &&
+        data.attack is int && data.attack >= 5 && data.attack <= 200 &&
+        data.defense is int && data.defense >= 5 && data.defense <= 200 &&
+        data.speed is int && data.speed >= 5 && data.speed <= 200 &&
+        data.moves is list && data.moves.size() >= 1 && data.moves.size() <= 4 &&
+        data.moves[0] is map &&
+        (!('frontSpriteBase64' in data) || data.frontSpriteBase64 == null || (data.frontSpriteBase64 is string && data.frontSpriteBase64.size() <= 120000)) &&
+        (!('backSpriteBase64' in data) || data.backSpriteBase64 == null || (data.backSpriteBase64 is string && data.backSpriteBase64.size() <= 120000)) &&
+        data.silhouetteId is int && data.silhouetteId >= 0 && data.silhouetteId <= 7 &&
+        data.accentColorHex is string && data.accentColorHex.matches('^#[0-9A-Fa-f]{6}$') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTrainer(data, userId, projectId) {
+      return data.userId == userId &&
+        data.projectId == projectId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+        data.role is string && data.role in ['npc', 'healer', 'trainer'] &&
+        data.mapId is string && data.mapId.size() >= 1 && data.mapId.size() <= 128 &&
+        data.posX is int && data.posX >= 0 && data.posX <= 40 &&
+        data.posY is int && data.posY >= 0 && data.posY <= 40 &&
+        data.facing is string && data.facing in ['down', 'up', 'left', 'right'] &&
+        data.spriteStyle is int && data.spriteStyle >= 0 && data.spriteStyle <= 5 &&
+        data.dialogIntro is string && data.dialogIntro.size() <= 300 &&
+        data.dialogAfter is string && data.dialogAfter.size() <= 300 &&
+        data.party is list && data.party.size() <= 6 &&
+        (data.party.size() == 0 || data.party[0] is map) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSave(data, userId, projectId) {
+      return data.userId == userId &&
+        data.projectId == projectId &&
+        data.slotName is string && data.slotName.size() >= 1 && data.slotName.size() <= 50 &&
+        data.currentMapId is string && data.currentMapId.size() >= 1 && data.currentMapId.size() <= 128 &&
+        data.playerX is int && data.playerX >= 0 && data.playerX <= 40 &&
+        data.playerY is int && data.playerY >= 0 && data.playerY <= 40 &&
+        data.facing is string && data.facing in ['down', 'up', 'left', 'right'] &&
+        data.party is list && data.party.size() >= 1 && data.party.size() <= 6 &&
+        data.party[0] is map &&
+        data.defeatedTrainerIds is list && data.defeatedTrainerIds.size() <= 100 &&
+        (data.defeatedTrainerIds.size() == 0 || data.defeatedTrainerIds[0] is string) &&
+        data.potions is int && data.potions >= 0 && data.potions <= 99 &&
+        data.spheres is int && data.spheres >= 0 && data.spheres <= 99 &&
+        data.badges is int && data.badges >= 0 && data.badges <= 16 &&
+        data.playSeconds is int && data.playSeconds >= 0 && data.playSeconds <= 10000000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(projectId);
+      allow create: if isOwner(userId) &&
+        isValidId(projectId) &&
+        incoming().keys().hasAll(['userId', 'title', 'description', 'startMapId', 'startX', 'startY', 'schemaVersion', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'description', 'startMapId', 'startX', 'startY', 'schemaVersion', 'createdAt', 'updatedAt']) &&
+        isValidProject(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(projectId) &&
+        isValidProject(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'startMapId', 'startX', 'startY', 'schemaVersion', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(projectId);
+
+      match /maps/{mapId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(mapId);
+        allow create: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(mapId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'name', 'width', 'height', 'theme', 'tilesCsv', 'portals', 'encounters', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'name', 'width', 'height', 'theme', 'tilesCsv', 'portals', 'encounters', 'createdAt', 'updatedAt']) &&
+          isValidMap(incoming(), userId, projectId);
+        allow update: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(mapId) &&
+          isValidMap(incoming(), userId, projectId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'width', 'height', 'theme', 'tilesCsv', 'portals', 'encounters', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(mapId);
+      }
+
+      match /creatures/{creatureId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(creatureId);
+        allow create: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(creatureId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'name', 'elementType', 'hp', 'attack', 'defense', 'speed', 'moves', 'silhouetteId', 'accentColorHex', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'name', 'elementType', 'hp', 'attack', 'defense', 'speed', 'moves', 'frontSpriteBase64', 'backSpriteBase64', 'silhouetteId', 'accentColorHex', 'createdAt', 'updatedAt']) &&
+          isValidCreature(incoming(), userId, projectId);
+        allow update: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(creatureId) &&
+          isValidCreature(incoming(), userId, projectId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'elementType', 'hp', 'attack', 'defense', 'speed', 'moves', 'frontSpriteBase64', 'backSpriteBase64', 'silhouetteId', 'accentColorHex', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(creatureId);
+      }
+
+      match /trainers/{trainerId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(trainerId);
+        allow create: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(trainerId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'name', 'role', 'mapId', 'posX', 'posY', 'facing', 'spriteStyle', 'dialogIntro', 'dialogAfter', 'party', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'name', 'role', 'mapId', 'posX', 'posY', 'facing', 'spriteStyle', 'dialogIntro', 'dialogAfter', 'party', 'createdAt', 'updatedAt']) &&
+          isValidTrainer(incoming(), userId, projectId);
+        allow update: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(trainerId) &&
+          isValidTrainer(incoming(), userId, projectId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'mapId', 'posX', 'posY', 'facing', 'spriteStyle', 'dialogIntro', 'dialogAfter', 'party', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(trainerId);
+      }
+
+      match /saves/{saveId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(saveId);
+        allow create: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(saveId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'slotName', 'currentMapId', 'playerX', 'playerY', 'facing', 'party', 'defeatedTrainerIds', 'potions', 'spheres', 'badges', 'playSeconds', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'slotName', 'currentMapId', 'playerX', 'playerY', 'facing', 'party', 'defeatedTrainerIds', 'potions', 'spheres', 'badges', 'playSeconds', 'createdAt', 'updatedAt']) &&
+          isValidSave(incoming(), userId, projectId);
+        allow update: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(saveId) &&
+          isValidSave(incoming(), userId, projectId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['slotName', 'currentMapId', 'playerX', 'playerY', 'facing', 'party', 'defeatedTrainerIds', 'potions', 'spheres', 'badges', 'playSeconds', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(saveId);
+      }
+    }
+  }
+}

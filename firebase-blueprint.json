@@ -1,0 +1,130 @@
+{
+  "entities": {
+    "GameProject": {
+      "title": "GameProject",
+      "description": "Un proyecto de juego RPG pixel art creado por el usuario.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID del propietario autenticado." },
+        "title": { "type": "string", "description": "Nombre del juego (1-60 caracteres)." },
+        "description": { "type": "string", "description": "Descripción breve (0-240 caracteres)." },
+        "startMapId": { "type": "string", "description": "ID del mapa inicial del juego." },
+        "startX": { "type": "integer", "description": "Coordenada X de inicio." },
+        "startY": { "type": "integer", "description": "Coordenada Y de inicio." },
+        "schemaVersion": { "type": "integer", "description": "Versión del esquema del proyecto." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "title", "description", "startMapId", "startX", "startY", "schemaVersion", "createdAt", "updatedAt"]
+    },
+    "GameMap": {
+      "title": "GameMap",
+      "description": "Mapa de cuadrícula pixel art con baldosas, portales y tabla de encuentros salvajes.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "name": { "type": "string" },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "theme": { "type": "string", "enum": ["emerald", "forest", "cave", "town"] },
+        "tilesCsv": { "type": "string", "description": "Matriz de baldosas codificada en enteros separados por comas." },
+        "portals": { "type": "array", "description": "Lista acotada de portales/puertas (máx. 30)." },
+        "encounters": { "type": "array", "description": "Lista acotada de encuentros en hierba alta (máx. 20)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "projectId", "name", "width", "height", "theme", "tilesCsv", "portals", "encounters", "createdAt", "updatedAt"]
+    },
+    "Creature": {
+      "title": "Creature",
+      "description": "Especie de criatura personalizable con estadísticas, movimientos y sprites pixel art en Base64.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "name": { "type": "string" },
+        "elementType": { "type": "string", "enum": ["grass", "fire", "water", "electric", "rock", "psychic", "normal", "dark"] },
+        "hp": { "type": "integer" },
+        "attack": { "type": "integer" },
+        "defense": { "type": "integer" },
+        "speed": { "type": "integer" },
+        "moves": { "type": "array", "description": "Lista acotada de hasta 4 ataques." },
+        "frontSpriteBase64": { "type": "string", "description": "Sprite frontal PNG compacto en Base64 (opcional)." },
+        "backSpriteBase64": { "type": "string", "description": "Sprite trasero PNG compacto en Base64 (opcional)." },
+        "silhouetteId": { "type": "integer" },
+        "accentColorHex": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "projectId", "name", "elementType", "hp", "attack", "defense", "speed", "moves", "silhouetteId", "accentColorHex", "createdAt", "updatedAt"]
+    },
+    "Trainer": {
+      "title": "Trainer",
+      "description": "NPC de diálogo, curador o entrenador rival ubicado en un mapa.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string", "enum": ["npc", "healer", "trainer"] },
+        "mapId": { "type": "string" },
+        "posX": { "type": "integer" },
+        "posY": { "type": "integer" },
+        "facing": { "type": "string", "enum": ["down", "up", "left", "right"] },
+        "spriteStyle": { "type": "integer" },
+        "dialogIntro": { "type": "string" },
+        "dialogAfter": { "type": "string" },
+        "party": { "type": "array", "description": "Equipo de hasta 6 criaturas." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "projectId", "name", "role", "mapId", "posX", "posY", "facing", "spriteStyle", "dialogIntro", "dialogAfter", "party", "createdAt", "updatedAt"]
+    },
+    "SaveSlot": {
+      "title": "SaveSlot",
+      "description": "Partida guardada en la nube para un proyecto.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "slotName": { "type": "string" },
+        "currentMapId": { "type": "string" },
+        "playerX": { "type": "integer" },
+        "playerY": { "type": "integer" },
+        "facing": { "type": "string", "enum": ["down", "up", "left", "right"] },
+        "party": { "type": "array", "description": "Equipo actual (máx. 6 criaturas)." },
+        "defeatedTrainerIds": { "type": "array", "description": "IDs de entrenadores vencidos (máx. 100)." },
+        "potions": { "type": "integer" },
+        "spheres": { "type": "integer" },
+        "badges": { "type": "integer" },
+        "playSeconds": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "projectId", "slotName", "currentMapId", "playerX", "playerY", "facing", "party", "defeatedTrainerIds", "potions", "spheres", "badges", "playSeconds", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/GameProject" },
+      "description": "Proyectos RPG creados por cada usuario."
+    },
+    "/users/{userId}/projects/{projectId}/maps/{mapId}": {
+      "schema": { "$ref": "#/entities/GameMap" },
+      "description": "Mapas pixel art pertenecientes a un proyecto."
+    },
+    "/users/{userId}/projects/{projectId}/creatures/{creatureId}": {
+      "schema": { "$ref": "#/entities/Creature" },
+      "description": "Criaturas y sprites compactos pertenecientes a un proyecto."
+    },
+    "/users/{userId}/projects/{projectId}/trainers/{trainerId}": {
+      "schema": { "$ref": "#/entities/Trainer" },
+      "description": "NPCs, curadores y entrenadores pertenecientes a un proyecto."
+    },
+    "/users/{userId}/projects/{projectId}/saves/{saveId}": {
+      "schema": { "$ref": "#/entities/SaveSlot" },
+      "description": "Partidas guardadas en la nube de un proyecto."
+    }
+  }
+}
