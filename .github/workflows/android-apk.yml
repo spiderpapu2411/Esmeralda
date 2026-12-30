@@ -37,6 +37,21 @@ jobs:
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Restaurar app/google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -f app/google-services.json ]; then
+            echo "app/google-services.json encontrado en el repositorio."
+          elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            mkdir -p app
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "app/google-services.json restaurado desde GitHub Secrets."
+          else
+            echo "::error::Falta el archivo app/google-services.json (por seguridad no se sube a GitHub). Crea un Secret llamado GOOGLE_SERVICES_JSON en Settings > Secrets and variables > Actions con el contenido de app/google-services.json."
+            exit 1
+          fi
+
       - name: Restaurar keystore de debug
         run: |
           if [ ! -f debug.keystore ]; then
