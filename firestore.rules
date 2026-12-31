@@ -45,6 +45,7 @@ service cloud.firestore {
         (!('playerSpriteUpBase64' in data) || data.playerSpriteUpBase64 == null || (data.playerSpriteUpBase64 is string && data.playerSpriteUpBase64.size() <= 230000)) &&
         (!('playerSpriteSideBase64' in data) || data.playerSpriteSideBase64 == null || (data.playerSpriteSideBase64 is string && data.playerSpriteSideBase64.size() <= 230000)) &&
         (!('transitionStyle' in data) || (data.transitionStyle is string && data.transitionStyle in ['classic', 'fade', 'wipe', 'sunflash'])) &&
+        (!('themeBattleLayouts' in data) || data.themeBattleLayouts == null || (data.themeBattleLayouts is map && data.themeBattleLayouts.size() <= 20)) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -58,6 +59,10 @@ service cloud.firestore {
         data.theme is string && data.theme in ['emerald', 'forest', 'cave', 'town', 'snow', 'desert', 'volcano', 'beach', 'swamp', 'ruins', 'night', 'custom'] &&
         (!('customThemeName' in data) || data.customThemeName == null || (data.customThemeName is string && data.customThemeName.size() <= 40)) &&
         (!('customGroundHex' in data) || data.customGroundHex == null || (data.customGroundHex is string && data.customGroundHex.matches('^#[0-9A-Fa-f]{6}$'))) &&
+        (!('groupName' in data) || data.groupName == null || (data.groupName is string && data.groupName.size() <= 40)) &&
+        (!('encounterRatePercent' in data) || data.encounterRatePercent == null || (data.encounterRatePercent is int && data.encounterRatePercent >= 0 && data.encounterRatePercent <= 100)) &&
+        (!('signposts' in data) || data.signposts == null || (data.signposts is list && data.signposts.size() <= 40 && (data.signposts.size() == 0 || data.signposts[0] is map))) &&
+        (!('battleLayout' in data) || data.battleLayout == null || (data.battleLayout is map && data.battleLayout.size() <= 16)) &&
         data.tilesCsv is string && data.tilesCsv.size() >= 1 && data.tilesCsv.size() <= 20000 &&
         data.portals is list && data.portals.size() <= 30 &&
         (data.portals.size() == 0 || data.portals[0] is map) &&
@@ -129,7 +134,7 @@ service cloud.firestore {
     function isValidAsset(data, userId, projectId) {
       return data.userId == userId &&
         data.projectId == projectId &&
-        data.category is string && data.category in ['tile', 'player', 'npc', 'custom_tile', 'anim'] &&
+        data.category is string && data.category in ['tile', 'player', 'npc', 'custom_tile', 'anim', 'battle_bg', 'shiny'] &&
         data.label is string && data.label.size() >= 1 && data.label.size() <= 40 &&
         data.spriteBase64 is string && data.spriteBase64.size() >= 1 && data.spriteBase64.size() <= 750000 &&
         (!('walkable' in data) || data.walkable == null || data.walkable is bool) &&
@@ -143,14 +148,14 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
         isValidId(projectId) &&
         incoming().keys().hasAll(['userId', 'title', 'description', 'startMapId', 'startX', 'startY', 'schemaVersion', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['userId', 'title', 'description', 'startMapId', 'startX', 'startY', 'schemaVersion', 'playerName', 'playerStyleId', 'playerSpriteDownBase64', 'playerSpriteUpBase64', 'playerSpriteSideBase64', 'transitionStyle', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'description', 'startMapId', 'startX', 'startY', 'schemaVersion', 'playerName', 'playerStyleId', 'playerSpriteDownBase64', 'playerSpriteUpBase64', 'playerSpriteSideBase64', 'transitionStyle', 'themeBattleLayouts', 'createdAt', 'updatedAt']) &&
         isValidProject(incoming(), userId);
       allow update: if isOwner(userId) &&
         isValidId(projectId) &&
         isValidProject(incoming(), userId) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'startMapId', 'startX', 'startY', 'schemaVersion', 'playerName', 'playerStyleId', 'playerSpriteDownBase64', 'playerSpriteUpBase64', 'playerSpriteSideBase64', 'transitionStyle', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'startMapId', 'startX', 'startY', 'schemaVersion', 'playerName', 'playerStyleId', 'playerSpriteDownBase64', 'playerSpriteUpBase64', 'playerSpriteSideBase64', 'transitionStyle', 'themeBattleLayouts', 'updatedAt']);
       allow delete: if isOwner(userId) && isValidId(projectId);
 
       match /maps/{mapId} {
@@ -159,7 +164,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
           isValidId(projectId) && isValidId(mapId) &&
           incoming().keys().hasAll(['userId', 'projectId', 'name', 'width', 'height', 'theme', 'tilesCsv', 'portals', 'encounters', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'projectId', 'name', 'width', 'height', 'theme', 'customThemeName', 'customGroundHex', 'tilesCsv', 'portals', 'encounters', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'name', 'width', 'height', 'theme', 'customThemeName', 'customGroundHex', 'groupName', 'encounterRatePercent', 'signposts', 'battleLayout', 'tilesCsv', 'portals', 'encounters', 'createdAt', 'updatedAt']) &&
           isValidMap(incoming(), userId, projectId);
         allow update: if isOwner(userId) &&
           isValidId(projectId) && isValidId(mapId) &&
@@ -167,7 +172,7 @@ service cloud.firestore {
           incoming().userId == existing().userId &&
           incoming().projectId == existing().projectId &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'width', 'height', 'theme', 'customThemeName', 'customGroundHex', 'tilesCsv', 'portals', 'encounters', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'width', 'height', 'theme', 'customThemeName', 'customGroundHex', 'groupName', 'encounterRatePercent', 'signposts', 'battleLayout', 'tilesCsv', 'portals', 'encounters', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(mapId);
       }
 

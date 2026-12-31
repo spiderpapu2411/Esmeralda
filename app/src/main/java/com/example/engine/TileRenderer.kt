@@ -8,6 +8,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -374,6 +376,53 @@ private fun DrawScope.drawPortalFrame(left: Float, top: Float, tileSize: Float, 
 }
 
 /**
+ * Draws a classic GBA-style pixel-art wooden signpost on a tile.
+ */
+fun DrawScope.drawSignpost(left: Float, top: Float, tileSize: Float) {
+    val unit = tileSize / 16f
+    val shadow = Color(0xFF0A2E1A).copy(alpha = 0.35f)
+    val outline = Color(0xFF2B180C)
+    val postDark = Color(0xFF5A341A)
+    val postLight = Color(0xFF8C5A32)
+    val boardMid = Color(0xFFB87F46)
+    val boardHi = Color(0xFFD9A66C)
+    val boardDark = Color(0xFF845227)
+    val textLine = Color(0xFF472B14)
+
+    // Ground shadow
+    px(left, top, unit, 4, 13, 8, 2, shadow)
+    // Post
+    px(left, top, unit, 6, 9, 4, 5, outline)
+    px(left, top, unit, 7, 9, 2, 4, postLight)
+    px(left, top, unit, 8, 10, 1, 3, postDark)
+    // Plaque frame & wood fill
+    px(left, top, unit, 1, 2, 14, 8, outline)
+    px(left, top, unit, 2, 3, 12, 6, boardMid)
+    px(left, top, unit, 2, 3, 12, 1, boardHi)
+    px(left, top, unit, 2, 8, 12, 1, boardDark)
+    // Pixel-art engraved text lines
+    px(left, top, unit, 4, 5, 8, 1, textLine)
+    px(left, top, unit, 4, 7, 5, 1, textLine)
+}
+
+private val shinyFallbackColorFilter = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            1.15f, 0.25f, 0.0f, 0f, 18f,
+            0.05f, 1.08f, 0.12f, 0f, 14f,
+            0.0f, 0.18f, 0.65f, 0f, -8f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+)
+
+private fun DrawScope.drawShinySparkle(center: Offset, radius: Float, color: Color) {
+    drawLine(color, Offset(center.x - radius, center.y), Offset(center.x + radius, center.y), strokeWidth = (radius * 0.36f).coerceAtLeast(1.5f))
+    drawLine(color, Offset(center.x, center.y - radius), Offset(center.x, center.y + radius), strokeWidth = (radius * 0.36f).coerceAtLeast(1.5f))
+    drawCircle(Color.White, radius = (radius * 0.28f).coerceAtLeast(1f), center = center)
+}
+
+/**
  * Draws either a built-in tile (0..8) or a user-created custom object tile (9..17)
  * layered neatly over the current biome's ground color.
  */
@@ -459,7 +508,8 @@ fun DrawScope.drawFollowCreature(
     tileSize: Float,
     creature: Creature?,
     customBitmap: ImageBitmap?,
-    bobOffset: Float = 0f
+    bobOffset: Float = 0f,
+    isShiny: Boolean = false
 ) {
     val unit = tileSize / 16f
     val y = top + bobOffset
@@ -478,11 +528,12 @@ fun DrawScope.drawFollowCreature(
             image = customBitmap,
             dstOffset = IntOffset(left.roundToInt() + pad, y.roundToInt() + pad / 2),
             dstSize = IntSize(drawSide, drawSide),
-            filterQuality = FilterQuality.None
+            filterQuality = FilterQuality.None,
+            colorFilter = if (isShiny) shinyFallbackColorFilter else null
         )
     } else if (creature != null) {
         val silhouette = SpriteCodec.silhouetteGrid(creature.silhouetteId)
-        val accent = parseHexColor(creature.accentColorHex)
+        val accent = if (isShiny) Color(0xFFFACC15) else parseHexColor(creature.accentColorHex)
         val rows = silhouette.size
         val cols = silhouette.firstOrNull()?.length ?: 12
         val inner = tileSize * 0.78f
@@ -507,6 +558,9 @@ fun DrawScope.drawFollowCreature(
                 }
             }
         }
+    }
+    if (isShiny) {
+        drawShinySparkle(Offset(left + unit * 13f, y + unit * 3f), unit * 1.8f, Color(0xFFFDE047))
     }
 }
 
@@ -699,31 +753,38 @@ private data class CharacterPalette(
 fun CreatureSpriteView(
     creature: Creature?,
     preferBack: Boolean = false,
+    isShiny: Boolean = false,
+    shinyBase64Override: String? = null,
     modifier: Modifier = Modifier
 ) {
-    val base64 = remember(creature, preferBack) {
-        if (creature == null) null
-        else if (preferBack && !creature.backSpriteBase64.isNullOrBlank()) creature.backSpriteBase64
-        else creature.frontSpriteBase64
+    val usingCustomShiny = isShiny && !shinyBase64Override.isNullOrBlank()
+    val base64 = remember(creature, preferBack, isShiny, shinyBase64Override) {
+        when {
+            usingCustomShiny -> shinyBase64Override
+            creature == null -> null
+            preferBack && !creature.backSpriteBase64.isNullOrBlank() -> creature.backSpriteBase64
+            else -> creature.frontSpriteBase64
+        }
     }
     val bitmap = remember(base64) { SpriteCodec.decodeBase64ToImageBitmap(base64) }
     val silhouette = remember(creature?.silhouetteId) {
         SpriteCodec.silhouetteGrid(creature?.silhouetteId ?: 0)
     }
-    val accent = remember(creature?.accentColorHex) {
-        parseHexColor(creature?.accentColorHex)
+    val accent = remember(creature?.accentColorHex, isShiny) {
+        if (isShiny && !usingCustomShiny) Color(0xFFFACC15) else parseHexColor(creature?.accentColorHex)
     }
 
     Canvas(modifier = modifier) {
         if (bitmap != null) {
-            val side = minOf(size.width, size.height).roundToInt()
+            val side = minOf(size.width, size.height).roundToInt().coerceAtLeast(1)
             val offsetX = ((size.width - side) / 2f).roundToInt()
             val offsetY = ((size.height - side) / 2f).roundToInt()
             drawImage(
                 image = bitmap,
                 dstOffset = IntOffset(offsetX, offsetY),
                 dstSize = IntSize(side, side),
-                filterQuality = FilterQuality.None
+                filterQuality = FilterQuality.None,
+                colorFilter = if (isShiny && !usingCustomShiny) shinyFallbackColorFilter else null
             )
         } else {
             val rows = silhouette.size
@@ -759,6 +820,11 @@ fun CreatureSpriteView(
                     }
                 }
             }
+        }
+        if (isShiny) {
+            val r = (size.minDimension * 0.09f).coerceAtLeast(4f)
+            drawShinySparkle(Offset(size.width * 0.82f, size.height * 0.18f), r, Color(0xFFFDE047))
+            drawShinySparkle(Offset(size.width * 0.18f, size.height * 0.30f), r * 0.72f, Color(0xFFFEF08A))
         }
     }
 }

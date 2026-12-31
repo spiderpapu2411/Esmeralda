@@ -29,12 +29,16 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.SportsMma
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -96,6 +100,7 @@ fun ProjectHubScreen(
     onBack: () -> Unit,
     onPlay: (SaveSlot?) -> Unit,
     onEditMap: (GameMap) -> Unit,
+    onOpenBattleStage: (GameMap) -> Unit = {},
     onCreateMap: (
         name: String,
         theme: MapTheme,
@@ -233,7 +238,7 @@ fun ProjectHubScreen(
                 .padding(innerPadding)
         ) {
             when (selectedTab) {
-                0 -> MapsTab(mapsState, onEditMap, onDeleteMap)
+                0 -> MapsTab(mapsState, onEditMap, onOpenBattleStage, onDeleteMap)
                 1 -> CreaturesTab(creaturesState, onEditCreature, onDeleteCreature)
                 2 -> TrainersTab(
                     trainersState = trainersState,
@@ -286,6 +291,7 @@ fun ProjectHubScreen(
 private fun MapsTab(
     state: UiState<List<GameMap>>,
     onEdit: (GameMap) -> Unit,
+    onOpenBattleStage: (GameMap) -> Unit,
     onDelete: (String) -> Unit
 ) {
     when (state) {
@@ -295,56 +301,99 @@ private fun MapsTab(
             if (state.data.isEmpty()) {
                 EmptyHint("Sin mapas aún", "Pulsa + para crear tu primer mapa pixel art.")
             } else {
+                val grouped = remember(state.data) {
+                    state.data.groupBy { it.groupName?.trim()?.takeIf(String::isNotEmpty) ?: "Sin grupo" }
+                        .entries
+                        .sortedBy { if (it.key == "Sin grupo") "zzz" else it.key.lowercase() }
+                }
+                val collapsedGroups = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 96.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(state.data, key = { it.id }) { map ->
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { onEdit(map) }
-                                .testTag("map_card_${map.id}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                    grouped.forEach { (grpName, groupMaps) ->
+                        val isCollapsed = collapsedGroups[grpName] == true
+                        item(key = "grp_hdr_$grpName") {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { collapsedGroups[grpName] = !isCollapsed }
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Rounded.GridView,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(map.name, style = MaterialTheme.typography.titleMedium)
+                                    Icon(Icons.Rounded.Folder, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                                     Text(
-                                        "${map.width}×${map.height} · ${map.displayThemeLabel()} · ${map.portals.size} portales · ${map.encounters.size} salvajes",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = "$grpName (${groupMaps.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = if (isCollapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                                        contentDescription = if (isCollapsed) "Expandir grupo" else "Contraer grupo"
                                     )
                                 }
-                                IconButton(onClick = { onEdit(map) }) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "Editar mapa")
-                                }
-                                if (state.data.size > 1) {
-                                    IconButton(onClick = { onDelete(map.id) }) {
-                                        Icon(
-                                            Icons.Rounded.DeleteOutline,
-                                            contentDescription = "Eliminar mapa",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                            }
+                        }
+                        if (!isCollapsed) {
+                            items(groupMaps, key = { it.id }) { map ->
+                                Card(
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable { onEdit(map) }
+                                        .testTag("map_card_${map.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(46.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(MaterialTheme.colorScheme.primaryContainer),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.GridView,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(map.name, style = MaterialTheme.typography.titleMedium)
+                                            Text(
+                                                "${map.width}×${map.height} · ${map.displayThemeLabel()} · ${map.portals.size} portales · ${map.signposts.size} carteles",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        IconButton(onClick = { onOpenBattleStage(map) }) {
+                                            Icon(Icons.Rounded.SportsMma, contentDescription = "Arena de pelea", tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                        IconButton(onClick = { onEdit(map) }) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = "Editar mapa")
+                                        }
+                                        if (state.data.size > 1) {
+                                            IconButton(onClick = { onDelete(map.id) }) {
+                                                Icon(
+                                                    Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Eliminar mapa",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

@@ -35,7 +35,8 @@ data class BattleState(
     val menuMode: BattleMenuMode = BattleMenuMode.MAIN,
     val message: String = "",
     val locked: Boolean = false,
-    val movePpUsed: Map<String, Int> = emptyMap()
+    val movePpUsed: Map<String, Int> = emptyMap(),
+    val enemyIsShiny: Boolean = false
 ) {
     val currentEnemy: Pair<Creature, Int>? get() = enemyQueue.getOrNull(enemyIndex)
     fun remainingPp(playerIdx: Int, moveIdx: Int, maxPp: Int): Int =
@@ -50,6 +51,7 @@ data class GameSessionState(
     val trainers: List<Trainer> = emptyList(),
     val customAssets: Map<String, String> = emptyMap(),
     val customTileWalkable: Map<Int, Boolean> = emptyMap(),
+    val projectThemeBattleLayouts: Map<String, Map<String, Any>>? = null,
     val currentMapId: String = "",
     val playerX: Int = 5,
     val playerY: Int = 5,
@@ -138,6 +140,7 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
             trainers = trainers,
             customAssets = customAssets,
             customTileWalkable = customTileWalkable,
+            projectThemeBattleLayouts = project.themeBattleLayouts,
             currentMapId = initialMapId,
             playerX = safeX,
             playerY = safeY,
@@ -173,10 +176,11 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
         val nx = current.playerX + direction.dx
         val ny = current.playerY + direction.dy
 
-        // Check trainer collision
+        // Check trainer & signpost collision
         val blockingTrainer = current.trainers.firstOrNull {
             it.mapId == map.id && it.posX == nx && it.posY == ny
         }
+        val blockingSignpost = map.signposts.firstOrNull { it.x == nx && it.y == ny }
         val tilesArr = map.tileArray()
         val rawTileId = if (nx in 0 until map.width && ny in 0 until map.height) {
             tilesArr[ny * map.width + nx]
@@ -188,7 +192,7 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
         }
         val tile = TileType.fromId(rawTileId)
 
-        if (!isWalkable || blockingTrainer != null) {
+        if (!isWalkable || blockingTrainer != null || blockingSignpost != null) {
             _state.update { it.copy(facing = direction) }
             return
         }
@@ -230,9 +234,10 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
             )
         }
 
-        // Tall grass wild encounter roll (~22% per step)
+        // Tall grass wild encounter roll using configurable map percentage (0..100%)
+        val stepChance = (map.encounterRatePercent.coerceIn(0, 100) / 100f)
         if (!TileType.isCustomTileId(rawTileId) && tile == TileType.TALL_GRASS && map.encounters.isNotEmpty() && current.party.any { it.currentHp > 0 }) {
-            if (Random.nextFloat() < 0.22f) {
+            if (stepChance > 0f && Random.nextFloat() < stepChance) {
                 triggerWildEncounter(map)
             }
         }
@@ -253,6 +258,12 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
 
         val tx = current.playerX + current.facing.dx
         val ty = current.playerY + current.facing.dy
+        // Check interactive signposts first
+        val signpost = current.currentMap?.signposts?.firstOrNull { it.x == tx && it.y == ty }
+        if (signpost != null && signpost.text.isNotBlank()) {
+            _state.update { it.copy(activeDialog = listOf(signpost.text)) }
+            return
+        }
         val npc = current.trainers.firstOrNull {
             it.mapId == current.currentMapId && it.posX == tx && it.posY == ty
         } ?: return
@@ -314,17 +325,20 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
 
     private fun triggerWildEncounter(map: GameMap) {
         val current = _state.value
-        val totalWeight = map.encounters.sumOf { it.weight.coerceAtLeast(1) }
-        if (totalWeight <= 0) return
-        var pick = Random.nextInt(totalWeight)
-        val rule = map.encounters.firstOrNull {
-            pick -= it.weight.coerceAtLeast(1)
-            pick < 0
-        } ?: map.encounters.first()
+        val activeRules = map.encounters.filter { it.effectivePercent() > 0.0 }
+        if (activeRules.isEmpty()) return
+        val totalChance = activeRules.sumOf { it.effectivePercent() }
+        if (totalChance <= 0.0) return
+        var pick = Random.nextDouble() * totalChance
+        val rule = activeRules.firstOrNull {
+            pick -= it.effectivePercent()
+            pick <= 0.0
+        } ?: activeRules.first()
         val creature = current.creatures[rule.creatureId] ?: return
         val lvl = Random.nextInt(rule.minLevel.coerceAtLeast(1), rule.maxLevel.coerceAtLeast(rule.minLevel) + 1)
         val maxHp = creature.maxHpAtLevel(lvl)
         val activeIdx = current.party.indexOfFirst { it.currentHp > 0 }.coerceAtLeast(0)
+        val isShiny = rule.shinyChancePercent > 0.0 && (Random.nextDouble() * 100.0) < rule.shinyChancePercent
 
         _state.update {
             it.copy(
@@ -335,7 +349,12 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
                     enemyHp = maxHp,
                     enemyMaxHp = maxHp,
                     playerIndex = activeIdx,
-                    message = "¡Un ${creature.name} salvaje (Nv.$lvl) apareció!"
+                    enemyIsShiny = isShiny,
+                    message = if (isShiny) {
+                        "¡Un ${creature.name} ✨ SHINY salvaje (Nv.$lvl) apareció!"
+                    } else {
+                        "¡Un ${creature.name} salvaje (Nv.$lvl) apareció!"
+                    }
                 )
             )
         }
@@ -465,7 +484,8 @@ class GameEngineViewModel(private val repository: GameRepository) : ViewModel() 
                     level = enemyLevel,
                     xp = 0,
                     currentHp = b.enemyHp.coerceAtLeast(1),
-                    maxHp = b.enemyMaxHp
+                    maxHp = b.enemyMaxHp,
+                    isShiny = b.enemyIsShiny
                 )
                 val updatedParty = if (current.party.size < 6) current.party + newMember else current.party
                 val extraMsg = if (current.party.size >= 6) " (Tu equipo ya tiene 6)." else " ¡Se unió a tu equipo!"

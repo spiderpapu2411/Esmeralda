@@ -123,6 +123,7 @@ data class GameProject(
     val startX: Int = 5,
     val startY: Int = 5,
     val schemaVersion: Int = 1,
+    val themeBattleLayouts: Map<String, Map<String, Any>>? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -147,17 +148,84 @@ data class Portal(
 
 @Keep
 @IgnoreExtraProperties
+data class Signpost(
+    val x: Int = 0,
+    val y: Int = 0,
+    val text: String = ""
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "x" to x.coerceIn(0, GameMap.MAX_SIZE),
+        "y" to y.coerceIn(0, GameMap.MAX_SIZE),
+        "text" to text.trim().take(240)
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class BattleLayout(
+    val enemyX: Float = 0.78f,
+    val enemyY: Float = 0.25f,
+    val enemyScale: Float = 1.0f,
+    val playerX: Float = 0.22f,
+    val playerY: Float = 0.56f,
+    val playerScale: Float = 1.0f,
+    val enemyHudX: Float = 0.26f,
+    val enemyHudY: Float = 0.19f,
+    val playerHudX: Float = 0.74f,
+    val playerHudY: Float = 0.56f
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "enemyX" to enemyX.coerceIn(0.05f, 0.95f).toDouble(),
+        "enemyY" to enemyY.coerceIn(0.05f, 0.78f).toDouble(),
+        "enemyScale" to enemyScale.coerceIn(0.5f, 2.2f).toDouble(),
+        "playerX" to playerX.coerceIn(0.05f, 0.95f).toDouble(),
+        "playerY" to playerY.coerceIn(0.05f, 0.78f).toDouble(),
+        "playerScale" to playerScale.coerceIn(0.5f, 2.2f).toDouble(),
+        "enemyHudX" to enemyHudX.coerceIn(0.10f, 0.90f).toDouble(),
+        "enemyHudY" to enemyHudY.coerceIn(0.06f, 0.74f).toDouble(),
+        "playerHudX" to playerHudX.coerceIn(0.10f, 0.90f).toDouble(),
+        "playerHudY" to playerHudY.coerceIn(0.06f, 0.74f).toDouble()
+    )
+
+    companion object {
+        fun fromMap(raw: Map<String, Any>?): BattleLayout {
+            if (raw == null) return BattleLayout()
+            fun f(key: String, def: Float): Float = (raw[key] as? Number)?.toFloat() ?: def
+            return BattleLayout(
+                enemyX = f("enemyX", 0.78f).coerceIn(0.05f, 0.95f),
+                enemyY = f("enemyY", 0.25f).coerceIn(0.05f, 0.78f),
+                enemyScale = f("enemyScale", 1.0f).coerceIn(0.5f, 2.2f),
+                playerX = f("playerX", 0.22f).coerceIn(0.05f, 0.95f),
+                playerY = f("playerY", 0.56f).coerceIn(0.05f, 0.78f),
+                playerScale = f("playerScale", 1.0f).coerceIn(0.5f, 2.2f),
+                enemyHudX = f("enemyHudX", 0.26f).coerceIn(0.10f, 0.90f),
+                enemyHudY = f("enemyHudY", 0.19f).coerceIn(0.06f, 0.74f),
+                playerHudX = f("playerHudX", 0.74f).coerceIn(0.10f, 0.90f),
+                playerHudY = f("playerHudY", 0.56f).coerceIn(0.06f, 0.74f)
+            )
+        }
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
 data class EncounterRule(
     val creatureId: String = "",
     val minLevel: Int = 2,
     val maxLevel: Int = 5,
-    val weight: Int = 50
+    val weight: Int = 50,
+    val chancePercent: Double? = null,
+    val shinyChancePercent: Double = 1.0
 ) {
+    fun effectivePercent(): Double = (chancePercent ?: weight.toDouble()).coerceIn(0.0, 100.0)
+
     fun toMap(): Map<String, Any> = mapOf(
         "creatureId" to creatureId,
-        "minLevel" to minLevel,
-        "maxLevel" to maxLevel,
-        "weight" to weight
+        "minLevel" to minLevel.coerceIn(1, 100),
+        "maxLevel" to maxLevel.coerceIn(minLevel.coerceIn(1, 100), 100),
+        "weight" to (chancePercent?.toInt() ?: weight).coerceIn(1, 1000),
+        "chancePercent" to effectivePercent(),
+        "shinyChancePercent" to shinyChancePercent.coerceIn(0.0, 100.0)
     )
 }
 
@@ -173,15 +241,26 @@ data class GameMap(
     val theme: String = MapTheme.EMERALD.key,
     val customThemeName: String? = null,
     val customGroundHex: String? = null,
+    val groupName: String? = null,
+    val encounterRatePercent: Int = 22,
     val tilesCsv: String = "",
     val portals: List<Portal> = emptyList(),
+    val signposts: List<Signpost> = emptyList(),
     val encounters: List<EncounterRule> = emptyList(),
+    val battleLayout: Map<String, Any>? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun displayThemeLabel(): String =
         if (theme == MapTheme.CUSTOM.key && !customThemeName.isNullOrBlank()) customThemeName
         else MapTheme.fromKey(theme).label
+
+    fun resolvedBattleLayout(projectLayouts: Map<String, Map<String, Any>>? = null): BattleLayout =
+        when {
+            !battleLayout.isNullOrEmpty() -> BattleLayout.fromMap(battleLayout)
+            projectLayouts != null && !projectLayouts[theme].isNullOrEmpty() -> BattleLayout.fromMap(projectLayouts[theme])
+            else -> BattleLayout()
+        }
 
     fun tileArray(): IntArray {
         val total = width * height
@@ -304,7 +383,8 @@ data class PartyMember(
     val level: Int = 5,
     val xp: Int = 0,
     val currentHp: Int = 22,
-    val maxHp: Int = 22
+    val maxHp: Int = 22,
+    val isShiny: Boolean = false
 ) {
     fun toMap(): Map<String, Any> = mapOf(
         "creatureId" to creatureId,
@@ -312,7 +392,8 @@ data class PartyMember(
         "level" to level.coerceIn(1, 100),
         "xp" to xp.coerceAtLeast(0),
         "currentHp" to currentHp.coerceIn(0, maxHp.coerceAtLeast(1)),
-        "maxHp" to maxHp.coerceAtLeast(1)
+        "maxHp" to maxHp.coerceAtLeast(1),
+        "isShiny" to isShiny
     )
 }
 
@@ -368,9 +449,15 @@ object SpriteAssetSlots {
     const val CATEGORY_PLAYER = "player"
     const val CATEGORY_NPC = "npc"
     const val CATEGORY_ANIM = "anim"
+    const val CATEGORY_BATTLE_BG = "battle_bg"
+    const val CATEGORY_SHINY = "shiny"
 
     fun tileAssetId(tileType: TileType): String = "tile_${tileType.id}"
     fun customTileAssetId(idx: Int): String = "custom_tile_${idx.coerceIn(0, TileType.CUSTOM_TILE_COUNT - 1)}"
+    fun battleBgMapAssetId(mapId: String): String = "battle_bg_map_${mapId}"
+    fun battleBgThemeAssetId(themeKey: String): String = "battle_bg_theme_${themeKey}"
+    fun shinyFrontAssetId(creatureId: String): String = "shiny_front_${creatureId}"
+    fun shinyBackAssetId(creatureId: String): String = "shiny_back_${creatureId}"
     const val PLAYER_ASSET_ID = "player"
     const val PLAYER_WALK_1_ID = "player_walk_1"
     const val PLAYER_WALK_2_ID = "player_walk_2"

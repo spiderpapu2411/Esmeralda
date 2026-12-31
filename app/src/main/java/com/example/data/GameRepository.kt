@@ -238,9 +238,13 @@ class GameRepository(private val db: FirebaseFirestore) {
             "theme" to map.theme,
             "customThemeName" to map.customThemeName?.trim()?.take(40),
             "customGroundHex" to map.customGroundHex?.takeIf { it.matches(Regex("^#[0-9A-Fa-f]{6}$")) },
+            "groupName" to map.groupName?.trim()?.takeIf { it.isNotEmpty() }?.take(40),
+            "encounterRatePercent" to map.encounterRatePercent.coerceIn(0, 100),
             "tilesCsv" to map.tilesCsv.ifBlank { "0" }.take(20000),
             "portals" to map.portals.take(30).map { it.toMap() },
+            "signposts" to map.signposts.take(40).map { it.toMap() },
             "encounters" to map.encounters.take(20).map { it.toMap() },
+            "battleLayout" to map.battleLayout,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -266,9 +270,13 @@ class GameRepository(private val db: FirebaseFirestore) {
                     "theme" to map.theme,
                     "customThemeName" to map.customThemeName?.trim()?.take(40),
                     "customGroundHex" to map.customGroundHex?.takeIf { it.matches(Regex("^#[0-9A-Fa-f]{6}$")) },
+                    "groupName" to map.groupName?.trim()?.takeIf { it.isNotEmpty() }?.take(40),
+                    "encounterRatePercent" to map.encounterRatePercent.coerceIn(0, 100),
                     "tilesCsv" to map.tilesCsv.ifBlank { "0" }.take(20000),
                     "portals" to map.portals.take(30).map { it.toMap() },
+                    "signposts" to map.signposts.take(40).map { it.toMap() },
                     "encounters" to map.encounters.take(20).map { it.toMap() },
+                    "battleLayout" to map.battleLayout,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 ref.update(updates).await()
@@ -278,6 +286,30 @@ class GameRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, if (isNew) OperationType.CREATE else OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveProjectThemeBattleLayouts(
+        projectId: String,
+        layouts: Map<String, Map<String, Any>>
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauth"}/projects/$projectId"
+        return try {
+            val uid = requireUserId()
+            val ref = projectRef(uid, projectId)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "themeBattleLayouts" to layouts,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -311,10 +343,10 @@ class GameRepository(private val db: FirebaseFirestore) {
             "defense" to creature.defense.coerceIn(5, 200),
             "speed" to creature.speed.coerceIn(5, 200),
             "moves" to creature.moves.ifEmpty { listOf(com.example.model.MoveData()) }.take(4).map { it.toMap() },
-            "frontSpriteBase64" to creature.frontSpriteBase64?.take(120000),
-            "backSpriteBase64" to creature.backSpriteBase64?.take(120000),
-            "followSpriteBase64" to creature.followSpriteBase64?.take(120000),
-            "followWalkSpriteBase64" to creature.followWalkSpriteBase64?.take(120000),
+            "frontSpriteBase64" to creature.frontSpriteBase64?.take(220_000),
+            "backSpriteBase64" to creature.backSpriteBase64?.take(220_000),
+            "followSpriteBase64" to creature.followSpriteBase64?.take(220_000),
+            "followWalkSpriteBase64" to creature.followWalkSpriteBase64?.take(220_000),
             "silhouetteId" to creature.silhouetteId.coerceIn(0, 7),
             "accentColorHex" to creature.accentColorHex.ifBlank { "#10B981" },
             "createdAt" to FieldValue.serverTimestamp(),
@@ -343,10 +375,10 @@ class GameRepository(private val db: FirebaseFirestore) {
                     "defense" to creature.defense.coerceIn(5, 200),
                     "speed" to creature.speed.coerceIn(5, 200),
                     "moves" to creature.moves.ifEmpty { listOf(com.example.model.MoveData()) }.take(4).map { it.toMap() },
-                    "frontSpriteBase64" to creature.frontSpriteBase64?.take(120000),
-                    "backSpriteBase64" to creature.backSpriteBase64?.take(120000),
-                    "followSpriteBase64" to creature.followSpriteBase64?.take(120000),
-                    "followWalkSpriteBase64" to creature.followWalkSpriteBase64?.take(120000),
+                    "frontSpriteBase64" to creature.frontSpriteBase64?.take(220_000),
+                    "backSpriteBase64" to creature.backSpriteBase64?.take(220_000),
+                    "followSpriteBase64" to creature.followSpriteBase64?.take(220_000),
+                    "followWalkSpriteBase64" to creature.followWalkSpriteBase64?.take(220_000),
                     "silhouetteId" to creature.silhouetteId.coerceIn(0, 7),
                     "accentColorHex" to creature.accentColorHex.ifBlank { "#10B981" },
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -526,7 +558,7 @@ class GameRepository(private val db: FirebaseFirestore) {
             path = ref.path
             val snapshot = ref.get().await()
             val cleanLabel = label.trim().ifBlank { assetId }.take(40)
-            val cleanSprite = spriteBase64.take(120_000)
+            val cleanSprite = spriteBase64.take(720_000)
             if (!snapshot.exists()) {
                 val createData = mutableMapOf<String, Any?>(
                     "userId" to uid,

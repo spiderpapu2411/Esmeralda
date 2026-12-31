@@ -250,4 +250,22 @@ class StudioViewModel(private val repository: GameRepository) : ViewModel() {
                 .onFailure { _messages.tryEmit("No se pudo restaurar el sprite.") }
         }
     }
+
+    fun saveProjectThemeBattleLayouts(
+        layouts: Map<String, Map<String, Any>>,
+        onDone: () -> Unit = {}
+    ) {
+        val pid = _selectedProjectId.value ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.saveProjectThemeBattleLayouts(pid, layouts)
+            _isBusy.value = false
+            result.onSuccess {
+                _messages.tryEmit("Arena del bioma guardada.")
+                onDone()
+            }.onFailure { err ->
+                _messages.tryEmit(err.localizedMessage ?: "No se pudo guardar la arena.")
+            }
+        }
+    }
 }

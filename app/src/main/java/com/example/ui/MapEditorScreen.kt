@@ -36,6 +36,8 @@ import androidx.compose.material.icons.rounded.DoorFront
 import androidx.compose.material.icons.rounded.Grass
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Signpost
+import androidx.compose.material.icons.rounded.SportsMma
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,19 +70,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.engine.drawCharacterSprite
 import com.example.engine.drawPixelTileById
+import com.example.engine.drawSignpost
 import com.example.model.Creature
 import com.example.model.EncounterRule
 import com.example.model.Facing
 import com.example.model.GameMap
 import com.example.model.MapTheme
 import com.example.model.Portal
+import com.example.model.Signpost
 import com.example.model.SpriteAssetSlots
 import com.example.model.SpriteCodec
 import com.example.model.TileType
 import com.example.model.Trainer
 import com.example.model.parseHexColor
 
-private enum class MapTool { PAINT, PORTAL }
+private enum class MapTool { PAINT, PORTAL, SIGNPOST }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,11 +96,14 @@ fun MapEditorScreen(
     customAssets: Map<String, String> = emptyMap(),
     customTileLabels: Map<Int, String> = emptyMap(),
     onBack: () -> Unit,
+    onOpenBattleStage: (GameMap) -> Unit = {},
     onSave: (GameMap) -> Unit
 ) {
     BackHandler(onBack = onBack)
 
     var name by remember(initialMap.id) { mutableStateOf(initialMap.name) }
+    var groupName by remember(initialMap.id) { mutableStateOf(initialMap.groupName.orEmpty()) }
+    var encounterRatePercent by remember(initialMap.id) { mutableIntStateOf(initialMap.encounterRatePercent.coerceIn(0, 100)) }
     var theme by remember(initialMap.id) { mutableStateOf(MapTheme.fromKey(initialMap.theme)) }
     var customThemeName by remember(initialMap.id) { mutableStateOf(initialMap.customThemeName.orEmpty()) }
     var customGroundHex by remember(initialMap.id) { mutableStateOf(initialMap.customGroundHex ?: "#6D28D9") }
@@ -104,6 +111,9 @@ fun MapEditorScreen(
     var height by remember(initialMap.id) { mutableIntStateOf(initialMap.height) }
 
     val customGroundColor = if (theme == MapTheme.CUSTOM) parseHexColor(customGroundHex, Color(0xFF6D28D9)) else null
+    val existingGroups = remember(allMaps) {
+        allMaps.mapNotNull { it.groupName?.trim()?.takeIf(String::isNotEmpty) }.distinct().sorted()
+    }
 
     val tiles = remember(initialMap.id) {
         mutableStateListOf<Int>().apply { addAll(initialMap.tileArray().toList()) }
@@ -111,6 +121,9 @@ fun MapEditorScreen(
     val undoStack = remember { mutableStateListOf<Triple<Int, Int, List<Int>>>() }
     val portals = remember(initialMap.id) {
         mutableStateListOf<Portal>().apply { addAll(initialMap.portals) }
+    }
+    val signposts = remember(initialMap.id) {
+        mutableStateListOf<Signpost>().apply { addAll(initialMap.signposts) }
     }
     val encounters = remember(initialMap.id) {
         mutableStateListOf<EncounterRule>().apply { addAll(initialMap.encounters) }
@@ -122,8 +135,27 @@ fun MapEditorScreen(
     var showResizeDialog by remember { mutableStateOf(false) }
     var showCustomBiomeDialog by remember { mutableStateOf(false) }
     var portalTargetCoord by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var signpostTargetCoord by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val customBitmaps = remember(customAssets) {
         customAssets.mapValues { (_, b64) -> SpriteCodec.decodeBase64ToImageBitmap(b64) }
+    }
+
+    fun buildCurrentMap(): GameMap {
+        val validHex = if (Regex("^#[0-9A-Fa-f]{6}$").matches(customGroundHex)) customGroundHex.uppercase() else "#6D28D9"
+        return initialMap.copy(
+            name = name.ifBlank { "Mapa" },
+            width = width,
+            height = height,
+            theme = theme.key,
+            customThemeName = if (theme == MapTheme.CUSTOM) customThemeName.trim().ifBlank { "Mi Bioma" } else null,
+            customGroundHex = if (theme == MapTheme.CUSTOM) validHex else null,
+            groupName = groupName.trim().take(40).ifBlank { null },
+            encounterRatePercent = encounterRatePercent.coerceIn(0, 100),
+            tilesCsv = GameMap.encodeTiles(tiles.toIntArray()),
+            portals = portals.toList(),
+            signposts = signposts.toList(),
+            encounters = encounters.toList()
+        )
     }
 
     fun pushUndo() {
@@ -142,6 +174,9 @@ fun MapEditorScreen(
             }
             MapTool.PORTAL -> {
                 portalTargetCoord = x to y
+            }
+            MapTool.SIGNPOST -> {
+                signpostTargetCoord = x to y
             }
         }
     }
@@ -179,22 +214,7 @@ fun MapEditorScreen(
                         Icon(Icons.Rounded.Grass, contentDescription = "Encuentros salvajes")
                     }
                     Button(
-                        onClick = {
-                            val validHex = if (Regex("^#[0-9A-Fa-f]{6}$").matches(customGroundHex)) customGroundHex.uppercase() else "#6D28D9"
-                            onSave(
-                                initialMap.copy(
-                                    name = name.ifBlank { "Mapa" },
-                                    width = width,
-                                    height = height,
-                                    theme = theme.key,
-                                    customThemeName = if (theme == MapTheme.CUSTOM) customThemeName.trim().ifBlank { "Mi Bioma" } else null,
-                                    customGroundHex = if (theme == MapTheme.CUSTOM) validHex else null,
-                                    tilesCsv = GameMap.encodeTiles(tiles.toIntArray()),
-                                    portals = portals.toList(),
-                                    encounters = encounters.toList()
-                                )
-                            )
-                        },
+                        onClick = { onSave(buildCurrentMap()) },
                         modifier = Modifier
                             .padding(end = 8.dp)
                             .testTag("save_map_button")
@@ -214,7 +234,7 @@ fun MapEditorScreen(
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Name + theme row
+            // Name + group row
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -227,6 +247,28 @@ fun MapEditorScreen(
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
+                OutlinedTextField(
+                    value = groupName,
+                    onValueChange = { groupName = it.take(40) },
+                    label = { Text("Grupo / Zona") },
+                    placeholder = { Text("Ej: Rutas") },
+                    singleLine = true,
+                    modifier = Modifier.weight(0.9f)
+                )
+            }
+            if (existingGroups.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    existingGroups.forEach { grp ->
+                        FilterChip(
+                            selected = groupName.equals(grp, ignoreCase = true),
+                            onClick = { groupName = grp },
+                            label = { Text(grp, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
             }
 
             Row(
@@ -244,6 +286,18 @@ fun MapEditorScreen(
                     onClick = { tool = MapTool.PORTAL },
                     leadingIcon = { Icon(Icons.Rounded.DoorFront, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     label = { Text("Portal (${portals.size})") }
+                )
+                FilterChip(
+                    selected = tool == MapTool.SIGNPOST,
+                    onClick = { tool = MapTool.SIGNPOST },
+                    leadingIcon = { Icon(Icons.Rounded.Signpost, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Cartel (${signposts.size})") }
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = { onOpenBattleStage(buildCurrentMap()) },
+                    leadingIcon = { Icon(Icons.Rounded.SportsMma, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Arena de pelea") }
                 )
                 FilterChip(
                     selected = false,
@@ -354,6 +408,12 @@ fun MapEditorScreen(
                         }
                         for (y in 0..height) {
                             drawLine(gridColor, Offset(0f, y * tilePx), Offset(size.width, y * tilePx), strokeWidth = 1f)
+                        }
+                        // Render signposts on this map
+                        signposts.forEach { sp ->
+                            if (sp.x in 0 until width && sp.y in 0 until height) {
+                                drawSignpost(sp.x * tilePx, sp.y * tilePx, tilePx)
+                            }
                         }
                         // Render NPCs on this map
                         trainersOnMap.forEach { tr ->
@@ -499,50 +559,197 @@ fun MapEditorScreen(
         )
     }
 
-    // Wild encounters dialog
+    // Signpost editor dialog
+    signpostTargetCoord?.let { (sx, sy) ->
+        val existing = signposts.firstOrNull { it.x == sx && it.y == sy }
+        var text by remember(sx, sy) { mutableStateOf(existing?.text.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { signpostTargetCoord = null },
+            title = { Text("Cartel en ($sx, $sy)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Este mensaje aparecerá cuando el jugador se acerque al cartel y pulse el botón A.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it.take(240) },
+                        label = { Text("Mensaje del cartel") },
+                        placeholder = { Text("Ej: ¡Bienvenido a Pueblo Esmeralda!") },
+                        minLines = 3,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    signposts.removeAll { it.x == sx && it.y == sy }
+                    if (text.isNotBlank()) {
+                        signposts.add(Signpost(sx, sy, text.trim()))
+                    }
+                    signpostTargetCoord = null
+                }) { Text("Guardar cartel") }
+            },
+            dismissButton = {
+                Row {
+                    if (existing != null) {
+                        TextButton(onClick = {
+                            signposts.removeAll { it.x == sx && it.y == sy }
+                            signpostTargetCoord = null
+                        }) { Text("Quitar", color = MaterialTheme.colorScheme.error) }
+                    }
+                    TextButton(onClick = { signpostTargetCoord = null }) { Text("Cancelar") }
+                }
+            }
+        )
+    }
+
+    // Wild encounters dialog with % per step, % per creature, and separate % Shiny
     if (showEncountersDialog) {
+        var rateText by remember(encounterRatePercent) { mutableStateOf(encounterRatePercent.toString()) }
         AlertDialog(
             onDismissRequest = { showEncountersDialog = false },
             title = { Text("Encuentros en hierba alta") },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    OutlinedTextField(
+                        value = rateText,
+                        onValueChange = { raw ->
+                            val clean = raw.filter(Char::isDigit).take(3)
+                            rateText = clean
+                            clean.toIntOrNull()?.let { encounterRatePercent = it.coerceIn(0, 100) }
+                        },
+                        label = { Text("Probabilidad por paso en hierba (%)") },
+                        supportingText = { Text("0% nunca · 100% siempre") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     if (creatures.isEmpty()) {
                         Text("Primero crea criaturas en la pestaña Criaturas.")
                     } else {
                         encounters.forEachIndexed { idx, rule ->
                             val crName = creatures.firstOrNull { it.id == rule.creatureId }?.name ?: "Criatura"
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
+                            var chanceText by remember(idx, rule.creatureId) {
+                                mutableStateOf(formatPct(rule.effectivePercent()))
+                            }
+                            var shinyText by remember(idx, rule.creatureId) {
+                                mutableStateOf(formatPct(rule.shinyChancePercent))
+                            }
+                            var minLvlText by remember(idx, rule.creatureId) { mutableStateOf(rule.minLevel.toString()) }
+                            var maxLvlText by remember(idx, rule.creatureId) { mutableStateOf(rule.maxLevel.toString()) }
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(crName, style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        "Nv.${rule.minLevel}-${rule.maxLevel} · Peso ${rule.weight}",
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                                TextButton(onClick = {
-                                    val ci = creatures.indexOfFirst { it.id == rule.creatureId }
-                                    val next = creatures[(ci + 1) % creatures.size]
-                                    encounters[idx] = rule.copy(creatureId = next.id)
-                                }) { Text("Cambiar") }
-                                TextButton(onClick = {
-                                    val max = (rule.maxLevel % 15) + 2
-                                    encounters[idx] = rule.copy(minLevel = (max - 2).coerceAtLeast(1), maxLevel = max)
-                                }) { Text("Nv+") }
-                                IconButton(onClick = { encounters.removeAt(idx) }) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Quitar")
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(crName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                        TextButton(onClick = {
+                                            val ci = creatures.indexOfFirst { it.id == rule.creatureId }
+                                            val next = creatures[(ci + 1) % creatures.size]
+                                            encounters[idx] = rule.copy(creatureId = next.id)
+                                        }) { Text("Cambiar") }
+                                        IconButton(onClick = { encounters.removeAt(idx) }) {
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Quitar")
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedTextField(
+                                            value = chanceText,
+                                            onValueChange = { raw ->
+                                                val clean = raw.filter { it.isDigit() || it == '.' }.take(5)
+                                                chanceText = clean
+                                                clean.toDoubleOrNull()?.let { v ->
+                                                    val p = v.coerceIn(0.0, 100.0)
+                                                    encounters[idx] = encounters[idx].copy(chancePercent = p, weight = p.toInt().coerceIn(1, 100))
+                                                }
+                                            },
+                                            label = { Text("% Salida") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = shinyText,
+                                            onValueChange = { raw ->
+                                                val clean = raw.filter { it.isDigit() || it == '.' }.take(5)
+                                                shinyText = clean
+                                                clean.toDoubleOrNull()?.let { v ->
+                                                    encounters[idx] = encounters[idx].copy(shinyChancePercent = v.coerceIn(0.0, 100.0))
+                                                }
+                                            },
+                                            label = { Text("% Shiny ✨") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        listOf(0.5, 1.0, 5.0, 10.0, 25.0, 100.0).forEach { pct ->
+                                            FilterChip(
+                                                selected = rule.shinyChancePercent == pct,
+                                                onClick = {
+                                                    shinyText = formatPct(pct)
+                                                    encounters[idx] = encounters[idx].copy(shinyChancePercent = pct)
+                                                },
+                                                label = { Text("✨${formatPct(pct)}%", style = MaterialTheme.typography.labelSmall) }
+                                            )
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedTextField(
+                                            value = minLvlText,
+                                            onValueChange = { raw ->
+                                                val clean = raw.filter(Char::isDigit).take(2)
+                                                minLvlText = clean
+                                                clean.toIntOrNull()?.let { v ->
+                                                    val mn = v.coerceIn(1, 100)
+                                                    encounters[idx] = encounters[idx].copy(minLevel = mn, maxLevel = maxOf(mn, encounters[idx].maxLevel))
+                                                }
+                                            },
+                                            label = { Text("Nv. mín") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = maxLvlText,
+                                            onValueChange = { raw ->
+                                                val clean = raw.filter(Char::isDigit).take(2)
+                                                maxLvlText = clean
+                                                clean.toIntOrNull()?.let { v ->
+                                                    val mx = v.coerceIn(1, 100)
+                                                    encounters[idx] = encounters[idx].copy(maxLevel = maxOf(encounters[idx].minLevel, mx))
+                                                }
+                                            },
+                                            label = { Text("Nv. máx") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                 }
                             }
                         }
                         if (encounters.size < 20) {
                             OutlinedButton(
                                 onClick = {
-                                    encounters.add(EncounterRule(creatures.first().id, 2, 5, 40))
+                                    encounters.add(EncounterRule(creatures.first().id, 2, 5, 50, chancePercent = 50.0, shinyChancePercent = 1.0))
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -623,6 +830,7 @@ fun MapEditorScreen(
                         tiles.clear()
                         tiles.addAll(resized.toList())
                         portals.removeAll { it.fromX >= newW || it.fromY >= newH }
+                        signposts.removeAll { it.x >= newW || it.y >= newH }
                     }
                     showResizeDialog = false
                 }) { Text("Aplicar (${newW}×${newH})") }
@@ -694,3 +902,6 @@ fun MapEditorScreen(
         )
     }
 }
+
+private fun formatPct(value: Double): String =
+    if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()

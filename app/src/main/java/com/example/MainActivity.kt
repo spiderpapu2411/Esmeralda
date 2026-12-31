@@ -33,6 +33,7 @@ import com.example.model.GameProject
 import com.example.model.MapTheme
 import com.example.model.UiState
 import com.example.ui.AuthScreen
+import com.example.ui.BattleStageEditorScreen
 import com.example.ui.CreatureEditorScreen
 import com.example.ui.GamePlayerScreen
 import com.example.ui.MapEditorScreen
@@ -50,7 +51,13 @@ private sealed interface AppScreen {
     data object Projects : AppScreen
     data class Hub(val project: GameProject) : AppScreen
     data class MapEdit(val project: GameProject, val map: GameMap) : AppScreen
-    data class CreatureEdit(val project: GameProject, val creature: Creature) : AppScreen
+    data class BattleStageEdit(val project: GameProject, val map: GameMap, val returnTo: AppScreen) : AppScreen
+    data class CreatureEdit(
+        val project: GameProject,
+        val creature: Creature,
+        val pendingShinyFront: String? = null,
+        val pendingShinyBack: String? = null
+    ) : AppScreen
     data class PixelEdit(
         val title: String,
         val initialBase64: String?,
@@ -205,6 +212,9 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                     screen = AppScreen.Player(current.project)
                 },
                 onEditMap = { map -> screen = AppScreen.MapEdit(current.project, map) },
+                onOpenBattleStage = { map ->
+                    screen = AppScreen.BattleStageEdit(current.project, map, AppScreen.Hub(current.project))
+                },
                 onCreateMap = { name, theme: MapTheme, customThemeName, customGroundHex, width, height ->
                     val blank = IntArray(width * height) { 0 }
                     val newMap = GameMap(
@@ -267,6 +277,13 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                 customAssets = customAssetMap,
                 customTileLabels = customTileLabels,
                 onBack = { screen = AppScreen.Hub(current.project) },
+                onOpenBattleStage = { draftMap ->
+                    screen = AppScreen.BattleStageEdit(
+                        project = current.project,
+                        map = draftMap,
+                        returnTo = AppScreen.MapEdit(current.project, draftMap)
+                    )
+                },
                 onSave = { updated ->
                     studioVm.saveMap(updated) {
                         screen = AppScreen.Hub(current.project)
@@ -274,39 +291,122 @@ private fun AuthenticatedStudio(uid: String, email: String) {
                 }
             )
 
-            is AppScreen.CreatureEdit -> CreatureEditorScreen(
-                initial = current.creature,
-                onBack = { screen = AppScreen.Hub(current.project) },
-                onOpenPixelEditor = { draft, slotKey, currentBase64 ->
-                    val slotTitle = when (slotKey) {
-                        "back" -> "Sprite espalda"
-                        "follow" -> "Seguir — Sprite 1"
-                        "follow_walk" -> "Seguir — Sprite 2"
-                        else -> "Sprite frontal"
-                    }
-                    screen = AppScreen.PixelEdit(
-                        title = slotTitle,
-                        initialBase64 = currentBase64,
-                        maxBase64Length = com.example.model.SpriteCodec.MAX_CREATURE_BASE64_LENGTH,
-                        returnTo = AppScreen.CreatureEdit(current.project, draft),
-                        onSave = { encoded ->
-                            val updated = when (slotKey) {
-                                "back" -> draft.copy(backSpriteBase64 = encoded)
-                                "follow" -> draft.copy(followSpriteBase64 = encoded)
-                                "follow_walk" -> draft.copy(followWalkSpriteBase64 = encoded)
-                                else -> draft.copy(frontSpriteBase64 = encoded)
+            is AppScreen.BattleStageEdit -> {
+                val liveProject = (projectsState as? UiState.Success)?.data
+                    ?.firstOrNull { it.id == current.project.id } ?: current.project
+                BattleStageEditorScreen(
+                    project = liveProject,
+                    map = current.map,
+                    creatures = allCreatures,
+                    customAssets = customAssetMap,
+                    onBack = { screen = current.returnTo },
+                    onSaveMapLayout = { layout ->
+                        val updatedMap = current.map.copy(battleLayout = layout.toMap())
+                        studioVm.saveMap(updatedMap) {
+                            screen = if (current.returnTo is AppScreen.MapEdit) {
+                                AppScreen.MapEdit(liveProject, updatedMap)
+                            } else {
+                                AppScreen.Hub(liveProject)
                             }
-                            screen = AppScreen.CreatureEdit(current.project, updated)
                         }
-                    )
-                },
-                onSave = { updated ->
-                    studioVm.saveCreature(updated) {
-                        screen = AppScreen.Hub(current.project)
+                    },
+                    onSaveThemeLayout = { themeKey, layout ->
+                        val nextLayouts = (liveProject.themeBattleLayouts ?: emptyMap()).toMutableMap()
+                        nextLayouts[themeKey] = layout.toMap()
+                        val updatedProject = liveProject.copy(themeBattleLayouts = nextLayouts)
+                        studioVm.saveProjectThemeBattleLayouts(nextLayouts) {
+                            screen = if (current.returnTo is AppScreen.MapEdit) {
+                                AppScreen.MapEdit(updatedProject, current.map)
+                            } else {
+                                AppScreen.Hub(updatedProject)
+                            }
+                        }
+                    },
+                    onSaveBgAsset = { assetId, label, b64 ->
+                        studioVm.saveAsset(
+                            assetId = assetId,
+                            category = com.example.model.SpriteAssetSlots.CATEGORY_BATTLE_BG,
+                            label = label,
+                            spriteBase64 = b64
+                        )
+                    },
+                    onResetBgAsset = { assetId, label ->
+                        studioVm.resetAsset(assetId, label)
+                    },
+                    onNotify = { studioVm.notify(it) }
+                )
+            }
+
+            is AppScreen.CreatureEdit -> {
+                val existingShinyFront = current.pendingShinyFront
+                    ?: current.creature.id.takeIf { it.isNotBlank() }?.let {
+                        customAssetMap[com.example.model.SpriteAssetSlots.shinyFrontAssetId(it)]
                     }
-                },
-                onNotify = { studioVm.notify(it) }
-            )
+                val existingShinyBack = current.pendingShinyBack
+                    ?: current.creature.id.takeIf { it.isNotBlank() }?.let {
+                        customAssetMap[com.example.model.SpriteAssetSlots.shinyBackAssetId(it)]
+                    }
+                CreatureEditorScreen(
+                    initial = current.creature,
+                    initialShinyFrontBase64 = existingShinyFront,
+                    initialShinyBackBase64 = existingShinyBack,
+                    onBack = { screen = AppScreen.Hub(current.project) },
+                    onOpenPixelEditor = { draft, slotKey, currentBase64 ->
+                        val isShinySlot = slotKey.startsWith("shiny_")
+                        val slotTitle = when (slotKey) {
+                            "back" -> "Sprite espalda"
+                            "follow" -> "Seguir — Sprite 1"
+                            "follow_walk" -> "Seguir — Sprite 2"
+                            "shiny_front" -> "Shiny Frente"
+                            "shiny_back" -> "Shiny Espalda"
+                            else -> "Sprite frontal"
+                        }
+                        screen = AppScreen.PixelEdit(
+                            title = slotTitle,
+                            initialBase64 = currentBase64,
+                            maxBase64Length = if (isShinySlot) {
+                                com.example.model.SpriteCodec.MAX_ASSET_BASE64_LENGTH
+                            } else {
+                                com.example.model.SpriteCodec.MAX_CREATURE_BASE64_LENGTH
+                            },
+                            returnTo = AppScreen.CreatureEdit(current.project, draft, existingShinyFront, existingShinyBack),
+                            onSave = { encoded ->
+                                when (slotKey) {
+                                    "shiny_front" -> screen = AppScreen.CreatureEdit(current.project, draft, encoded, existingShinyBack)
+                                    "shiny_back" -> screen = AppScreen.CreatureEdit(current.project, draft, existingShinyFront, encoded)
+                                    else -> {
+                                        val updated = when (slotKey) {
+                                            "back" -> draft.copy(backSpriteBase64 = encoded)
+                                            "follow" -> draft.copy(followSpriteBase64 = encoded)
+                                            "follow_walk" -> draft.copy(followWalkSpriteBase64 = encoded)
+                                            else -> draft.copy(frontSpriteBase64 = encoded)
+                                        }
+                                        screen = AppScreen.CreatureEdit(current.project, updated, existingShinyFront, existingShinyBack)
+                                    }
+                                }
+                            }
+                        )
+                    },
+                    onSave = { updated, shinyFrontB64, shinyBackB64 ->
+                        studioVm.saveCreature(updated) { savedId ->
+                            val frontAssetId = com.example.model.SpriteAssetSlots.shinyFrontAssetId(savedId)
+                            val backAssetId = com.example.model.SpriteAssetSlots.shinyBackAssetId(savedId)
+                            if (!shinyFrontB64.isNullOrBlank()) {
+                                studioVm.saveAsset(frontAssetId, com.example.model.SpriteAssetSlots.CATEGORY_SHINY, "Shiny Frente ${updated.name}", shinyFrontB64)
+                            } else if (customAssetMap.containsKey(frontAssetId)) {
+                                studioVm.resetAsset(frontAssetId, "Shiny Frente ${updated.name}")
+                            }
+                            if (!shinyBackB64.isNullOrBlank()) {
+                                studioVm.saveAsset(backAssetId, com.example.model.SpriteAssetSlots.CATEGORY_SHINY, "Shiny Espalda ${updated.name}", shinyBackB64)
+                            } else if (customAssetMap.containsKey(backAssetId)) {
+                                studioVm.resetAsset(backAssetId, "Shiny Espalda ${updated.name}")
+                            }
+                            screen = AppScreen.Hub(current.project)
+                        }
+                    },
+                    onNotify = { studioVm.notify(it) }
+                )
+            }
 
             is AppScreen.PixelEdit -> PixelArtEditorScreen(
                 title = current.title,

@@ -6,11 +6,13 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -47,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,9 +66,11 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.engine.CreatureSpriteView
 import com.example.engine.drawCharacterSprite
+import com.example.model.BattleLayout
 import com.example.model.Creature
 import com.example.model.ElementType
 import com.example.model.Facing
+import com.example.model.GameMap
 import com.example.model.MoveData
 import com.example.model.PartyMember
 import com.example.model.SpriteAssetSlots
@@ -92,6 +98,8 @@ fun BattleOverlay(
     party: List<PartyMember>,
     creatures: Map<String, Creature>,
     customAssets: Map<String, String> = emptyMap(),
+    currentMap: GameMap? = null,
+    themeBattleLayouts: Map<String, Map<String, Any>>? = null,
     potions: Int,
     spheres: Int,
     onSelectMenu: (BattleMenuMode) -> Unit,
@@ -143,92 +151,170 @@ fun BattleOverlay(
         showThrowIntro = false
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 16-bit emerald meadow battle arena background
-        AsyncImage(
-            model = R.drawable.img_battle_bg_meadow,
-            contentDescription = "Arena de batalla pixel art",
-            placeholder = previewPainter,
-            error = previewPainter,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+    val density = LocalDensity.current
+    val resolvedLayout = remember(currentMap?.id, currentMap?.battleLayout, themeBattleLayouts) {
+        currentMap?.resolvedBattleLayout(themeBattleLayouts) ?: BattleLayout()
+    }
+    val customBgBase64 = remember(currentMap?.id, currentMap?.theme, customAssets) {
+        if (currentMap != null) {
+            customAssets[SpriteAssetSlots.battleBgMapAssetId(currentMap.id)]
+                ?: customAssets[SpriteAssetSlots.battleBgThemeAssetId(currentMap.theme)]
+        } else null
+    }
+    val customBgBitmap = remember(customBgBase64) {
+        SpriteCodec.decodeBase64ToImageBitmap(customBgBase64)
+    }
+    val enemyShinyOverride = if (battle.enemyIsShiny && enemyCreature != null) {
+        customAssets[SpriteAssetSlots.shinyFrontAssetId(enemyCreature.id)]
+    } else null
+    val playerIsShiny = playerMember?.isShiny == true
+    val playerShinyOverride = if (playerIsShiny && playerCreature != null) {
+        customAssets[SpriteAssetSlots.shinyBackAssetId(playerCreature.id)]
+            ?: customAssets[SpriteAssetSlots.shinyFrontAssetId(playerCreature.id)]
+    } else null
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val stageW = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val stageH = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+
+        // Custom per-map / per-biome battle background or classic emerald meadow fallback
+        if (customBgBitmap != null) {
+            Image(
+                bitmap = customBgBitmap,
+                contentDescription = "Arena de batalla personalizada",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            AsyncImage(
+                model = R.drawable.img_battle_bg_meadow,
+                contentDescription = "Arena de batalla pixel art",
+                placeholder = previewPainter,
+                error = previewPainter,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Positioned Enemy Sprite (driven by drag-and-drop BattleLayout)
+        val enemySizeDp = (130f * resolvedLayout.enemyScale).dp
+        val enemySizePx = with(density) { enemySizeDp.toPx() }
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (resolvedLayout.enemyX * stageW - enemySizePx / 2f).roundToInt(),
+                        (resolvedLayout.enemyY * stageH - enemySizePx / 2f).roundToInt()
+                    )
+                }
+                .size(enemySizeDp),
+            contentAlignment = Alignment.Center
+        ) {
+            CreatureSpriteView(
+                creature = enemyCreature,
+                preferBack = false,
+                isShiny = battle.enemyIsShiny,
+                shinyBase64Override = enemyShinyOverride,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (battle.enemyIsShiny) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xFFFACC15),
+                    modifier = Modifier.align(Alignment.TopEnd)
+                ) {
+                    Text(
+                        "✨ SHINY",
+                        fontFamily = PixelDisplayFont,
+                        fontSize = 6.sp,
+                        color = Color(0xFF1F2937),
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+
+        // Positioned Player Sprite
+        val playerSizeDp = (136f * resolvedLayout.playerScale).dp
+        val playerSizePx = with(density) { playerSizeDp.toPx() }
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (resolvedLayout.playerX * stageW - playerSizePx / 2f).roundToInt(),
+                        (resolvedLayout.playerY * stageH - playerSizePx / 2f).roundToInt()
+                    )
+                }
+                .size(playerSizeDp),
+            contentAlignment = Alignment.Center
+        ) {
+            CreatureSpriteView(
+                creature = playerCreature,
+                preferBack = true,
+                isShiny = playerIsShiny,
+                shinyBase64Override = playerShinyOverride,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Positioned Enemy Status Plate
+        val enemyPlateW = 248.dp
+        val enemyPlateWPx = with(density) { enemyPlateW.toPx() }
+        val plateHPx = with(density) { 68.dp.toPx() }
+        StatusPlate(
+            name = (enemyCreature?.name ?: "Rival") + if (battle.enemyIsShiny) " ✨" else "",
+            level = enemyLevel,
+            hp = battle.enemyHp,
+            maxHp = battle.enemyMaxHp,
+            xpRatio = null,
+            subtitle = when {
+                battle.enemyIsShiny -> "✨ SHINY · " + if (battle.isWild) "SALVAJE" else (battle.trainer?.name?.uppercase() ?: "RIVAL")
+                battle.isWild -> "SALVAJE"
+                else -> battle.trainer?.name?.uppercase() ?: "RIVAL"
+            },
+            isPlayer = false,
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (resolvedLayout.enemyHudX * stageW - enemyPlateWPx / 2f).roundToInt(),
+                        (resolvedLayout.enemyHudY * stageH - plateHPx / 2f).roundToInt()
+                    )
+                }
+                .width(enemyPlateW)
         )
 
-        Column(
+        // Positioned Player Status Plate
+        if (playerMember != null) {
+            val xpNeeded = (playerMember.level * 20).coerceAtLeast(1)
+            val pPlateW = 258.dp
+            val pPlateWPx = with(density) { pPlateW.toPx() }
+            StatusPlate(
+                name = playerMember.nickname + if (playerIsShiny) " ✨" else "",
+                level = playerMember.level,
+                hp = playerMember.currentHp,
+                maxHp = playerMember.maxHp,
+                xpRatio = (playerMember.xp.toFloat() / xpNeeded).coerceIn(0f, 1f),
+                subtitle = if (playerIsShiny) "✨ SHINY" else null,
+                isPlayer = true,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (resolvedLayout.playerHudX * stageW - pPlateWPx / 2f).roundToInt(),
+                            (resolvedLayout.playerHudY * stageH - plateHPx / 2f).roundToInt()
+                        )
+                    }
+                    .width(pPlateW)
+            )
+        }
+
+        // Bottom Row: Classic Emerald Double-Framed Pixel Dialog Box + 2x2 Retro Command Menu
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+            contentAlignment = Alignment.BottomCenter
         ) {
-            // Top Row: Enemy status plate (left) + Enemy sprite (right)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                StatusPlate(
-                    name = enemyCreature?.name ?: "Rival",
-                    level = enemyLevel,
-                    hp = battle.enemyHp,
-                    maxHp = battle.enemyMaxHp,
-                    xpRatio = null,
-                    subtitle = if (battle.isWild) "SALVAJE" else (battle.trainer?.name?.uppercase() ?: "RIVAL"),
-                    isPlayer = false,
-                    modifier = Modifier.width(248.dp)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(130.dp)
-                        .padding(end = 18.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CreatureSpriteView(
-                        creature = enemyCreature,
-                        preferBack = false,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-
-            // Middle Row: Player sprite (left) + Player status plate (right)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(138.dp)
-                        .padding(start = 18.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CreatureSpriteView(
-                        creature = playerCreature,
-                        preferBack = true,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                if (playerMember != null) {
-                    val xpNeeded = (playerMember.level * 20).coerceAtLeast(1)
-                    StatusPlate(
-                        name = playerMember.nickname,
-                        level = playerMember.level,
-                        hp = playerMember.currentHp,
-                        maxHp = playerMember.maxHp,
-                        xpRatio = (playerMember.xp.toFloat() / xpNeeded).coerceIn(0f, 1f),
-                        subtitle = null,
-                        isPlayer = true,
-                        modifier = Modifier.width(258.dp)
-                    )
-                }
-            }
-
-            // Bottom Row: Classic Emerald Double-Framed Pixel Dialog Box + 2x2 Retro Command Menu
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

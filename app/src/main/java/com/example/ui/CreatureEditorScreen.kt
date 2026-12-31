@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -80,9 +81,11 @@ import kotlinx.coroutines.launch
 @Composable
 fun CreatureEditorScreen(
     initial: Creature,
+    initialShinyFrontBase64: String? = null,
+    initialShinyBackBase64: String? = null,
     onBack: () -> Unit,
     onOpenPixelEditor: (draft: Creature, slotKey: String, currentBase64: String?) -> Unit,
-    onSave: (Creature) -> Unit,
+    onSave: (creature: Creature, shinyFrontBase64: String?, shinyBackBase64: String?) -> Unit,
     onNotify: (String) -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -102,7 +105,10 @@ fun CreatureEditorScreen(
     var backBase64 by remember(initial.id, initial.backSpriteBase64) { mutableStateOf(initial.backSpriteBase64) }
     var followBase64 by remember(initial.id, initial.followSpriteBase64) { mutableStateOf(initial.followSpriteBase64) }
     var followWalkBase64 by remember(initial.id, initial.followWalkSpriteBase64) { mutableStateOf(initial.followWalkSpriteBase64) }
+    var shinyFrontBase64 by remember(initial.id, initialShinyFrontBase64) { mutableStateOf(initialShinyFrontBase64) }
+    var shinyBackBase64 by remember(initial.id, initialShinyBackBase64) { mutableStateOf(initialShinyBackBase64) }
     var activeBgSession by remember { mutableStateOf<Triple<String, String, SmartBgSession>?>(null) }
+    var sheetCutterSlotKey by remember { mutableStateOf<String?>(null) }
     val moves = remember(initial.id) {
         mutableStateListOf<MoveData>().apply {
             addAll(initial.moves.ifEmpty { listOf(MoveData("Placaje", ElementType.NORMAL.key, 35, 100)) })
@@ -116,14 +122,21 @@ fun CreatureEditorScreen(
         "back" -> "Sprite de espalda"
         "follow" -> "Seguir 1 (mapa)"
         "follow_walk" -> "Seguir 2 (paso)"
+        "shiny_front" -> "Shiny Frontal ✨"
+        "shiny_back" -> "Shiny Espalda ✨"
         else -> "Sprite frontal"
     }
+
+    fun maxLenFor(slotKey: String): Int =
+        if (slotKey.startsWith("shiny_")) SpriteCodec.MAX_ASSET_BASE64_LENGTH else SpriteCodec.MAX_CREATURE_BASE64_LENGTH
 
     fun applySlotBase64(slotKey: String, encoded: String) {
         when (slotKey) {
             "back" -> backBase64 = encoded
             "follow" -> followBase64 = encoded
             "follow_walk" -> followWalkBase64 = encoded
+            "shiny_front" -> shinyFrontBase64 = encoded
+            "shiny_back" -> shinyBackBase64 = encoded
             else -> frontBase64 = encoded
         }
     }
@@ -207,7 +220,9 @@ fun CreatureEditorScreen(
                                     followWalkSpriteBase64 = followWalkBase64,
                                     silhouetteId = silhouetteId,
                                     accentColorHex = elementType.hex
-                                )
+                                ),
+                                shinyFrontBase64,
+                                shinyBackBase64
                             )
                         },
                         modifier = Modifier
@@ -263,6 +278,7 @@ fun CreatureEditorScreen(
                                 pickingSlotKey = "front"
                                 filePicker.launch(arrayOf("image/*"))
                             },
+                            onSheet = { sheetCutterSlotKey = "front" },
                             onDraw = {
                                 onOpenPixelEditor(previewCreature, "front", frontBase64)
                             },
@@ -284,6 +300,7 @@ fun CreatureEditorScreen(
                                 pickingSlotKey = "back"
                                 filePicker.launch(arrayOf("image/*"))
                             },
+                            onSheet = { sheetCutterSlotKey = "back" },
                             onDraw = {
                                 onOpenPixelEditor(previewCreature, "back", backBase64 ?: frontBase64)
                             },
@@ -363,6 +380,7 @@ fun CreatureEditorScreen(
                                 pickingSlotKey = "follow"
                                 filePicker.launch(arrayOf("image/*"))
                             },
+                            onSheet = { sheetCutterSlotKey = "follow" },
                             onDraw = {
                                 onOpenPixelEditor(previewCreature, "follow", followBase64 ?: frontBase64)
                             },
@@ -384,11 +402,81 @@ fun CreatureEditorScreen(
                                 pickingSlotKey = "follow_walk"
                                 filePicker.launch(arrayOf("image/*"))
                             },
+                            onSheet = { sheetCutterSlotKey = "follow_walk" },
                             onDraw = {
                                 onOpenPixelEditor(previewCreature, "follow_walk", followWalkBase64 ?: followBase64 ?: frontBase64)
                             },
                             onCleanBg = { cleanExisting("follow_walk", followWalkBase64) },
                             onClear = { followWalkBase64 = null },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Optional separate Shiny Sprites card
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Sprites Shiny ✨ (opcional)", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Personaliza la variante shiny separada con hasta 720 KB por sprite. Si los dejas vacíos, el juego mostrará un brillo dorado con estrellas automáticamente.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SpriteSlotCard(
+                            label = "Shiny Frente ✨",
+                            creature = previewCreature,
+                            overrideBase64 = shinyFrontBase64,
+                            preferBack = false,
+                            isShinyPreview = true,
+                            hasArt = !shinyFrontBase64.isNullOrBlank(),
+                            onGallery = {
+                                pickingSlotKey = "shiny_front"
+                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            onFiles = {
+                                pickingSlotKey = "shiny_front"
+                                filePicker.launch(arrayOf("image/*"))
+                            },
+                            onSheet = { sheetCutterSlotKey = "shiny_front" },
+                            onDraw = {
+                                onOpenPixelEditor(previewCreature, "shiny_front", shinyFrontBase64 ?: frontBase64)
+                            },
+                            onCleanBg = { cleanExisting("shiny_front", shinyFrontBase64) },
+                            onClear = { shinyFrontBase64 = null },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SpriteSlotCard(
+                            label = "Shiny Espalda ✨",
+                            creature = previewCreature,
+                            overrideBase64 = shinyBackBase64,
+                            preferBack = true,
+                            isShinyPreview = true,
+                            hasArt = !shinyBackBase64.isNullOrBlank(),
+                            onGallery = {
+                                pickingSlotKey = "shiny_back"
+                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            onFiles = {
+                                pickingSlotKey = "shiny_back"
+                                filePicker.launch(arrayOf("image/*"))
+                            },
+                            onSheet = { sheetCutterSlotKey = "shiny_back" },
+                            onDraw = {
+                                onOpenPixelEditor(previewCreature, "shiny_back", shinyBackBase64 ?: backBase64 ?: frontBase64)
+                            },
+                            onCleanBg = { cleanExisting("shiny_back", shinyBackBase64) },
+                            onClear = { shinyBackBase64 = null },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -615,13 +703,29 @@ fun CreatureEditorScreen(
             session = session,
             defaultAutoRemoveBg = true,
             defaultTargetSize = 0, // Keep original resolution by default!
-            maxBase64Length = SpriteCodec.MAX_CREATURE_BASE64_LENGTH,
+            maxBase64Length = maxLenFor(slotKey),
             onDismiss = { activeBgSession = null },
             onConfirm = { encoded, w, h ->
                 applySlotBase64(slotKey, encoded)
                 activeBgSession = null
                 onNotify("Sprite guardado (${w}×${h} px).")
             }
+        )
+    }
+
+    sheetCutterSlotKey?.let { slotKey ->
+        SpriteSheetCutterDialog(
+            title = "Plancha — ${slotLabelFor(slotKey)}",
+            defaultAutoRemoveBg = true,
+            maxBase64Length = maxLenFor(slotKey),
+            initialSlotId = slotKey,
+            onDismiss = { sheetCutterSlotKey = null },
+            onResult = { _, encoded, w, h ->
+                applySlotBase64(slotKey, encoded)
+                sheetCutterSlotKey = null
+                onNotify("Recorte aplicado (${w}×${h} px).")
+            },
+            onNotify = onNotify
         )
     }
 }
@@ -632,9 +736,11 @@ private fun SpriteSlotCard(
     creature: Creature,
     overrideBase64: String? = null,
     preferBack: Boolean,
+    isShinyPreview: Boolean = false,
     hasArt: Boolean,
     onGallery: () -> Unit,
     onFiles: () -> Unit,
+    onSheet: () -> Unit,
     onDraw: () -> Unit,
     onCleanBg: () -> Unit,
     onClear: () -> Unit,
@@ -670,6 +776,8 @@ private fun SpriteSlotCard(
             CreatureSpriteView(
                 creature = previewTarget,
                 preferBack = preferBack,
+                isShiny = isShinyPreview,
+                shinyBase64Override = if (isShinyPreview) overrideBase64 else null,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(8.dp)
@@ -701,6 +809,15 @@ private fun SpriteSlotCard(
             Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
             Text("Archivos", style = MaterialTheme.typography.labelSmall)
+        }
+        OutlinedButton(
+            onClick = onSheet,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.ContentCut, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Plancha", style = MaterialTheme.typography.labelSmall)
         }
         if (hasArt) {
             Row(

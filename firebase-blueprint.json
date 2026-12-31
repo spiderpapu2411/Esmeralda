@@ -12,6 +12,7 @@
         "startX": { "type": "integer", "description": "Coordenada X de inicio." },
         "startY": { "type": "integer", "description": "Coordenada Y de inicio." },
         "schemaVersion": { "type": "integer", "description": "Versión del esquema del proyecto." },
+        "themeBattleLayouts": { "type": "object", "description": "Posiciones visuales y escalas por bioma en combate (opcional, máx. 20 biomas)." },
         "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
       },
@@ -33,6 +34,10 @@
         "tilesCsv": { "type": "string", "description": "Matriz de baldosas codificada en enteros separados por comas (6x6 a 64x64)." },
         "portals": { "type": "array", "description": "Lista acotada de portales/puertas (máx. 30)." },
         "encounters": { "type": "array", "description": "Lista acotada de encuentros en hierba alta (máx. 20)." },
+        "groupName": { "type": "string", "description": "Grupo o zona opcional para organizar mapas (máx. 40 caracteres)." },
+        "encounterRatePercent": { "type": "integer", "description": "Probabilidad de encuentro por paso en hierba alta (0-100%)." },
+        "signposts": { "type": "array", "description": "Carteles interactivos con mensaje al pulsar A (máx. 40)." },
+        "battleLayout": { "type": "object", "description": "Posiciones arrastrables de sprites y paneles de vida para este mapa." },
         "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
       },
@@ -115,7 +120,7 @@
       "properties": {
         "userId": { "type": "string" },
         "projectId": { "type": "string" },
-        "category": { "type": "string", "enum": ["tile", "player", "npc", "custom_tile", "anim"] },
+        "category": { "type": "string", "enum": ["tile", "player", "npc", "custom_tile", "anim", "battle_bg", "shiny"] },
         "label": { "type": "string" },
         "spriteBase64": { "type": "string", "description": "Sprite PNG/WebP en Base64 (máx. 750 KB)." },
         "walkable": { "type": "boolean", "description": "Solo para custom_tile: si el jugador puede caminar encima." },

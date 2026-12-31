@@ -411,6 +411,70 @@ object SpriteCodec {
         }
     }
 
+    /**
+     * Wraps an already cropped Bitmap (e.g. from the Sprite Sheet Cutter) into an interactive
+     * SmartBgSession so the user can fine-tune cutout/resolution before saving.
+     */
+    suspend fun createBgSessionFromBitmap(
+        bitmap: Bitmap,
+        maxSide: Int = MAX_IMPORT_CANVAS
+    ): SmartBgSession = withContext(Dispatchers.Default) {
+        buildSessionFromBitmap(bitmap, maxSide)
+    }
+
+    /**
+     * Decodes any-size image safely using bounds checking + inSampleSize so large sprite sheets
+     * never trigger OutOfMemoryError.
+     */
+    suspend fun decodeSampledBitmapFromUri(
+        context: Context,
+        uri: Uri,
+        maxSide: Int = 2048
+    ): Result<Bitmap> = withContext(Dispatchers.IO) {
+        try {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            } ?: return@withContext Result.failure(IllegalArgumentException("No se pudo leer el archivo."))
+            val outW = boundsOpts.outWidth
+            val outH = boundsOpts.outHeight
+            if (outW <= 0 || outH <= 0) {
+                return@withContext Result.failure(IllegalArgumentException("Formato de imagen no válido."))
+            }
+            var sample = 1
+            while (maxOf(outW / sample, outH / sample) > maxSide * 2) {
+                sample *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return@withContext Result.failure(IllegalArgumentException("No se pudo decodificar la imagen."))
+            val fitted = fitWithinMaxSide(decoded, maxSide, filter = maxOf(decoded.width, decoded.height) > 1024)
+            Result.success(fitted)
+        } catch (e: OutOfMemoryError) {
+            Result.failure(IllegalStateException("Imagen demasiado grande para la memoria disponible."))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Encodes a battle background image preserving its natural landscape aspect ratio
+     * up to 1024px wide within Firestore's dedicated asset limit.
+     */
+    suspend fun encodeBattleBgFromUri(
+        context: Context,
+        uri: Uri
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val loaded = decodeSampledBitmapFromUri(context, uri, maxSide = 960)
+        loaded.mapCatching { bmp ->
+            encodeBitmapToBase64(bmp, MAX_ASSET_BASE64_LENGTH)
+        }
+    }
+
     private fun buildSessionFromBitmap(decoded: Bitmap, maxSide: Int): SmartBgSession {
         val longest = maxOf(decoded.width, decoded.height)
         // Use nearest-neighbor downscaling for small/pixel-art-sized sources, smooth for huge photos

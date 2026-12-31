@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -171,6 +172,7 @@ fun GraphicsTab(
     var customUrl by remember { mutableStateOf("") }
     var editingCustomTile by remember { mutableStateOf<Triple<SpriteSlotSpec, String, Boolean>?>(null) }
     var activeBgSession by remember { mutableStateOf<Triple<SpriteSlotSpec, Pair<String, Boolean?>, SmartBgSession>?>(null) }
+    var showSheetCutter by remember { mutableStateOf(false) }
 
     fun handlePickedUri(uri: android.net.Uri?) {
         val slot = pendingSlot
@@ -245,10 +247,19 @@ fun GraphicsTab(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "Importa desde Galería o Archivos del celular: antes de guardar verás la vista previa para proteger partes del cuerpo, quitar parches con varita y elegir la resolución (hasta Original / 512 px). ($customCount guardados)",
+                                text = "Importa desde Galería, Archivos o recorta planchas completas con varios sprites en una sola imagen. ($customCount guardados)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
                             )
+                            Spacer(Modifier.height(2.dp))
+                            Button(
+                                onClick = { showSheetCutter = true },
+                                modifier = Modifier.fillMaxWidth().testTag("open_sheet_cutter_button")
+                            ) {
+                                Icon(Icons.Rounded.ContentCut, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Recortar plancha de sprites")
+                            }
                         }
                     }
                 }
@@ -570,6 +581,38 @@ fun GraphicsTab(
                         activeBgSession = null
                         onNotify("${label.ifBlank { slot.label }} guardado (${w}×${h} px).")
                     }
+                )
+            }
+
+            if (showSheetCutter) {
+                val allSlots = remember(assetMap) {
+                    buildList {
+                        addAll(SpriteAssetSlots.playerWalkSlots)
+                        addAll(SpriteAssetSlots.battleThrowSlots)
+                        addAll(SpriteAssetSlots.customTileSlots.map { s ->
+                            s.copy(label = assetMap[s.id]?.label?.ifBlank { s.label } ?: s.label)
+                        })
+                        addAll(SpriteAssetSlots.tileSlots)
+                        addAll(SpriteAssetSlots.npcSlots)
+                    }
+                }
+                SpriteSheetCutterDialog(
+                    title = "Recortar plancha de sprites",
+                    defaultAutoRemoveBg = true,
+                    maxBase64Length = SpriteCodec.MAX_ASSET_BASE64_LENGTH,
+                    slotChoices = allSlots.map { it.id to it.label },
+                    initialSlotId = SpriteAssetSlots.PLAYER_ASSET_ID,
+                    onDismiss = { showSheetCutter = false },
+                    onResult = { slotId, b64, w, h ->
+                        val spec = allSlots.firstOrNull { it.id == slotId } ?: SpriteAssetSlots.playerSlot
+                        val walkable = if (spec.category == SpriteAssetSlots.CATEGORY_CUSTOM_TILE) {
+                            assetMap[spec.id]?.walkable ?: spec.defaultWalkable
+                        } else null
+                        onSaveAsset(spec, b64, spec.label, walkable)
+                        showSheetCutter = false
+                        onNotify("${spec.label} recortado y guardado (${w}×${h} px).")
+                    },
+                    onNotify = onNotify
                 )
             }
         }

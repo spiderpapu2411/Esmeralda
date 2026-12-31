@@ -71,6 +71,7 @@ import com.example.engine.CreatureSpriteView
 import com.example.engine.drawCharacterSprite
 import com.example.engine.drawFollowCreature
 import com.example.engine.drawPixelTileById
+import com.example.engine.drawSignpost
 import com.example.model.Facing
 import com.example.model.MapTheme
 import com.example.model.SpriteAssetSlots
@@ -139,6 +140,8 @@ fun GamePlayerScreen(
                 party = session.party,
                 creatures = session.creatures,
                 customAssets = session.customAssets,
+                currentMap = session.currentMap,
+                themeBattleLayouts = session.projectThemeBattleLayouts,
                 potions = session.potions,
                 spheres = session.spheres,
                 onSelectMenu = { engineVm.setBattleMenu(it) },
@@ -206,6 +209,13 @@ fun GamePlayerScreen(
                             }
                         }
 
+                        // Draw interactive signposts
+                        map.signposts.forEach { sp ->
+                            if (sp.x in 0 until map.width && sp.y in 0 until map.height) {
+                                drawSignpost(originX + sp.x * tilePx, originY + sp.y * tilePx, tilePx)
+                            }
+                        }
+
                         // Draw NPCs / Trainers
                         mapTrainers.forEach { tr ->
                             drawCharacterSprite(
@@ -231,7 +241,8 @@ fun GamePlayerScreen(
                                 tileSize = tilePx,
                                 creature = followCreature,
                                 customBitmap = activeFollowBmp,
-                                bobOffset = followBob
+                                bobOffset = followBob,
+                                isShiny = session.activePartyMember?.isShiny == true
                             )
                         }
 
@@ -489,12 +500,15 @@ fun GamePlayerScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
+                                        val cr = session.creatures[member.creatureId]
                                         CreatureSpriteView(
-                                            creature = session.creatures[member.creatureId],
+                                            creature = cr,
+                                            isShiny = member.isShiny,
+                                            shinyBase64Override = cr?.let { session.customAssets[SpriteAssetSlots.shinyFrontAssetId(it.id)] },
                                             modifier = Modifier.size(38.dp)
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text("${member.nickname} Nv.${member.level}", style = MaterialTheme.typography.labelLarge)
+                                            Text("${member.nickname}${if (member.isShiny) " ✨" else ""} Nv.${member.level}", style = MaterialTheme.typography.labelLarge)
                                             Text("PS ${member.currentHp}/${member.maxHp}", style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
